@@ -1,0 +1,540 @@
+import { spawn } from 'node:child_process';
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ConfigError, effectivePublicHost, loadConfig, saveConfig, validateConfig } from './config.js';
+import { MediaMtx, STREAM_KEY } from './mediamtx.js';
+import { OutputManager } from './outputs.js';
+import { buildState, deriveInput } from './state.js';
+
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const BIN_DIR = path.join(ROOT, 'bin');
+const RUN_DIR = path.join(ROOT, 'run');
+const DATA_DIR = path.join(ROOT, 'data');
+const CONFIG_FILE = path.resolve(process.env.CONFIG_FILE || path.join(DATA_DIR, 'config.json'));
+const PORT_ENV = process.env.PORT ? Number(process.env.PORT) : null;
+const PORT_FROM_ENV = Number.isInteger(PORT_ENV) && PORT_ENV >= 1024 && PORT_ENV <= 65535;
+const DASHBOARD_HOST = process.env.HOST || '0.0.0.0';
+const ENGINE_BIN = path.resolve(process.env.MEDIAMTX_PATH || path.join(BIN_DIR, 'mediamtx'));
+const ENGINE_CONFIG = path.join(RUN_DIR, 'mediamtx.yml');
+
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function detectLanHost() {
+  const candidates = [];
+  for (const [name, addresses] of Object.entries(os.networkInterfaces())) {
+    for (const address of addresses || []) {
+      if (address.family !== 'IPv4' || address.internal) continue;
+      let score = 0;
+      if (/^(docker|br-|veth|virbr|vmnet|tun|tap|zt|tailscale)/i.test(name)) score += 100;
+      if (/^(eth|enp|ens|eno|en0|wlan|wlp|wl)/i.test(name)) score -= 5;
+      if (/^192\.168\./.test(address.address)) score += 1;
+      else if (/^10\./.test(address.address)) score += 2;
+      else if (/^172\.(1[6-9]|2\d|3[01])\./.test(address.address)) score += 3;
+      else score += 4;
+      candidates.push({ address: address.address, score });
+    }
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  return candidates[0]?.address || '127.0.0.1';
+}
+
+function isUdpPortFree(port) {
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      try {
+        socket.close();
+      } catch {
+        // The socket was already closed.
+      }
+      resolve(value);
+    };
+    socket.once('error', () => finish(false));
+    socket.bind({ address: '0.0.0.0', port, exclusive: true }, () => finish(true));
+  });
+}
+
+function isTcpPortFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      try {
+        server.close();
+      } catch {
+        // The server was already closed.
+      }
+      resolve(value);
+    };
+    server.once('error', () => finish(false));
+    server.listen({ host: '0.0.0.0', port, exclusive: true }, () => finish(true));
+  });
+}
+
+function engineTcpPortsInUse(cfg) {
+  const ports = new Set([cfg.ports.rtmp]);
+  if (cfg.outputs.browser.enabled) ports.add(cfg.ports.webrtc);
+  return ports;
+}
+
+function engineUdpPortsInUse(cfg) {
+  const ports = new Set();
+  if (cfg.outputs.browser.enabled) ports.add(cfg.ports.webrtcIceUdp);
+  if (cfg.outputs.srt.enabled) ports.add(cfg.outputs.srt.port);
+  return ports;
+}
+
+function sendJson(res, status, payload) {
+  const body = Buffer.from(JSON.stringify(payload));
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, limit = 32 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new HttpError(413, 'Request body is too large.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new HttpError(400, 'Request body must be valid JSON.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, pathname) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' });
+    res.end('Method not allowed');
+    return;
+  }
+
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad request');
+    return;
+  }
+
+  let relativePath = decoded;
+  if (decoded === '/') relativePath = '/index.html';
+  else if (decoded === '/watch' || decoded === '/watch/') relativePath = '/watch.html';
+  else if (decoded === '/favicon.ico') relativePath = '/favicon.svg';
+  const filePath = path.resolve(PUBLIC_DIR, `.${relativePath}`);
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  if (!stat.isFile()) {
+    res.writeHead(404);
+    res.end('Not found');
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}
+
+async function main() {
+  if (!fs.existsSync(ENGINE_BIN)) {
+    console.error('Relay Deck cannot start: the MediaMTX engine is missing.');
+    console.error('Run "npm run setup" first to download MediaMTX, FFmpeg and the NDI sender.');
+    process.exit(1);
+  }
+
+  const hostInfo = {
+    hostname: os.hostname(),
+    detectedHost: detectLanHost(),
+  };
+
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(RUN_DIR, { recursive: true });
+
+  if (process.env.PORT && !PORT_FROM_ENV) {
+    console.warn('[relay] PORT must be a whole number from 1024 to 65535. Using the saved server port.');
+  }
+  let config = loadConfig(CONFIG_FILE, PORT_FROM_ENV ? { dashboardPort: PORT_ENV } : {});
+  const DASHBOARD_PORT = PORT_FROM_ENV ? PORT_ENV : config.serverPort;
+  const engine = new MediaMtx({
+    binPath: ENGINE_BIN,
+    runDir: RUN_DIR,
+    configPath: ENGINE_CONFIG,
+    config,
+    onLog: (message) => console.log(`[engine] ${message}`),
+  });
+  const outputs = new OutputManager({
+    binDir: BIN_DIR,
+    onLog: (message) => console.log(`[relay] ${message}`),
+  });
+
+  const tracker = {
+    lastPath: null,
+    lastBytes: 0,
+    lastAt: 0,
+    bitrateKbps: 0,
+  };
+
+  let lastSnapshot = null;
+  let pollPromise = null;
+
+  function pollOnce() {
+    if (pollPromise) return pollPromise;
+    pollPromise = (async () => {
+      await engine.refresh();
+      const now = Date.now();
+      const engineSnapshot = engine.getSnapshot();
+      const input = deriveInput(engineSnapshot, tracker, now);
+      const activePath = input.live ? input.path : null;
+
+      outputs.reconcile(config, activePath);
+      const outputsStatus = outputs.getStatus(config, { hostname: hostInfo.hostname });
+      const publicHost = effectivePublicHost(config);
+
+      lastSnapshot = buildState({
+        config,
+        engine: engineSnapshot,
+        outputsStatus,
+        input,
+        hostInfo,
+        dashboardPort: DASHBOARD_PORT,
+        portFromEnv: PORT_FROM_ENV,
+        publicHost,
+        appVersion: APP_VERSION,
+        now,
+      });
+    })().finally(() => {
+      pollPromise = null;
+    });
+    return pollPromise;
+  }
+
+  // Waits for an in-flight poll, then polls again so the result is fresh.
+  async function pollFresh() {
+    while (pollPromise) await pollPromise;
+    return pollOnce();
+  }
+
+  let applyChain = Promise.resolve();
+
+  // Applies run one at a time so the config file and the engine patch always
+  // move in the same order, even when two requests arrive together.
+  function applyConfig(rawConfig) {
+    const run = applyChain.then(() => applyConfigNow(rawConfig));
+    applyChain = run.catch(() => {});
+    return run;
+  }
+
+  async function applyConfigNow(rawConfig) {
+    const next = validateConfig(rawConfig, { dashboardPort: DASHBOARD_PORT });
+    const previous = config;
+    const previousInput = lastSnapshot?.input || { live: false, readyAt: null };
+
+    // Ports the old engine config already listens on are skipped: the engine
+    // holds them now, and the new config can take them over.
+    const oldEngineTcp = engineTcpPortsInUse(previous);
+    const oldEngineUdp = engineUdpPortsInUse(previous);
+
+    const tcpChecks = [[next.ports.rtmp, `TCP port ${next.ports.rtmp} is already in use. Pick another RTMP port.`]];
+    if (next.outputs.browser.enabled) {
+      tcpChecks.push([next.ports.webrtc, `TCP port ${next.ports.webrtc} is already in use. Pick another WebRTC HTTP port.`]);
+    }
+    for (const [port, message] of tcpChecks) {
+      if (!oldEngineTcp.has(port) && !(await isTcpPortFree(port))) throw new ConfigError(message);
+    }
+
+    // The saved server port is for the next start. Skip the check when it is
+    // unchanged or when it is the port this dashboard holds right now.
+    const serverPortNeedsRestart = next.serverPort !== previous.serverPort && next.serverPort !== DASHBOARD_PORT;
+    if (serverPortNeedsRestart && !(await isTcpPortFree(next.serverPort))) {
+      throw new ConfigError(`TCP port ${next.serverPort} is already in use. Pick another server port.`);
+    }
+
+    const udpChecks = [];
+    if (next.outputs.srt.enabled) {
+      udpChecks.push([next.outputs.srt.port, `UDP port ${next.outputs.srt.port} is already in use. Pick another SRT port.`]);
+    }
+    if (next.outputs.browser.enabled) {
+      udpChecks.push([next.ports.webrtcIceUdp, `UDP port ${next.ports.webrtcIceUdp} is already in use. Pick another WebRTC media UDP port.`]);
+    }
+    for (const [port, message] of udpChecks) {
+      if (!oldEngineUdp.has(port) && !(await isUdpPortFree(port))) throw new ConfigError(message);
+    }
+
+    const rtmpPortChanged = next.ports.rtmp !== previous.ports.rtmp;
+    saveConfig(CONFIG_FILE, next);
+    config = next;
+    await engine.applyConfig(config);
+    outputs.reset();
+    await engine.waitForConfig(config, 3000);
+    await pollFresh();
+
+    const warnings = [];
+    if (serverPortNeedsRestart) {
+      warnings.push(
+        PORT_FROM_ENV
+          ? `Server port saved as ${next.serverPort}. The PORT environment variable keeps the dashboard on ${DASHBOARD_PORT}. Remove PORT and restart Relay Deck to use it.`
+          : `Server port changed to ${next.serverPort}. Restart Relay Deck to use it.`,
+      );
+    }
+    if (rtmpPortChanged && previousInput.live && (!lastSnapshot?.input.live || lastSnapshot.input.readyAt !== previousInput.readyAt)) {
+      warnings.push(`The RTMP port changed to ${config.ports.rtmp}. Update DJI Fly to the new RTMP address and start the stream again.`);
+    }
+    if (!lastSnapshot?.ingest?.listening) {
+      warnings.push(`RTMP ingest is not listening on TCP ${config.ports.rtmp}. Check the engine message.`);
+    }
+    if (config.outputs.srt.enabled && !lastSnapshot?.outputs.srt.listening) {
+      warnings.push('SRT is enabled in the config, but its listener is not active. Check the engine message.');
+    }
+    if (config.outputs.browser.enabled && !lastSnapshot?.outputs.browser.listening) {
+      warnings.push('Browser output is enabled in the config, but WebRTC is not listening. Check the engine message.');
+    }
+    return { ok: true, warnings, state: lastSnapshot };
+  }
+
+  let closing = false;
+  let restarting = false;
+  let pollTimer = null;
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const pathname = url.pathname;
+
+      if (pathname === '/api/state' && req.method === 'GET') {
+        if (!lastSnapshot) await pollOnce();
+        sendJson(res, 200, lastSnapshot);
+        return;
+      }
+
+      if (pathname === '/api/config' && req.method === 'PUT') {
+        if (restarting) throw new HttpError(409, 'Relay Deck is restarting.');
+        const body = await readJsonBody(req);
+        const result = await applyConfig(body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/restart' && req.method === 'POST') {
+        if (restarting) throw new HttpError(409, 'Relay Deck is already restarting.');
+        const run = applyChain.then(async () => {
+          if (restarting) throw new HttpError(409, 'Relay Deck is already restarting.');
+          if (config.serverPort === DASHBOARD_PORT) {
+            throw new ConfigError('The server port is already active. No restart is needed.');
+          }
+          if (!(await isTcpPortFree(config.serverPort))) {
+            throw new ConfigError(`TCP port ${config.serverPort} is already in use. Pick another server port.`);
+          }
+          restarting = true;
+          closing = true;
+          return { ok: true, fromPort: DASHBOARD_PORT, toPort: config.serverPort };
+        });
+        applyChain = run.catch(() => {});
+        const result = await run;
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1000);
+          res.once('finish', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          sendJson(res, 202, result);
+        });
+        restartRelay().catch((error) => {
+          console.error(`[relay] Restart failed: ${error.message}`);
+          process.exit(1);
+        });
+        return;
+      }
+
+      if (pathname === '/api/ndi/retry' && req.method === 'POST') {
+        outputs.reset('ndi');
+        await pollOnce();
+        sendJson(res, 200, { ok: true, state: lastSnapshot });
+        return;
+      }
+
+      if (pathname === '/healthz' && req.method === 'GET') {
+        sendJson(res, 200, { ok: Boolean(lastSnapshot?.engine?.running), engineOnline: Boolean(lastSnapshot?.engine?.online) });
+        return;
+      }
+
+      if (pathname.startsWith('/api/')) {
+        sendJson(res, 404, { error: 'Unknown API endpoint.' });
+        return;
+      }
+
+      serveStatic(req, res, pathname);
+    } catch (error) {
+      if (error instanceof ConfigError) {
+        sendJson(res, 400, { error: error.message });
+      } else if (error instanceof HttpError) {
+        sendJson(res, error.status, { error: error.message });
+      } else {
+        console.error('[relay] Request failed:', error);
+        if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error.' });
+        else res.destroy();
+      }
+    }
+  });
+
+  async function stopCore() {
+    clearInterval(pollTimer);
+    pollTimer = null;
+    outputs.stopAll();
+    try {
+      server.closeAllConnections?.();
+      server.close();
+    } catch {
+      // The HTTP server was not listening.
+    }
+    await engine.stop();
+  }
+
+  async function shutdown(signal) {
+    if (closing) return;
+    closing = true;
+    console.log(`\n[relay] ${signal} received. Stopping...`);
+    await stopCore();
+    process.exit(0);
+  }
+
+  async function restartRelay() {
+    console.log(`[relay] Restarting on server port ${config.serverPort}...`);
+    await stopCore();
+
+    // Start the replacement process on the saved server port, without a PORT override.
+    const env = { ...process.env };
+    delete env.PORT;
+    let logFd = null;
+    try {
+      logFd = fs.openSync(path.join(RUN_DIR, 'relay.log'), 'a');
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+        cwd: ROOT,
+        env,
+        detached: true,
+        stdio: ['ignore', logFd, logFd],
+      });
+      await new Promise((resolve, reject) => {
+        child.once('spawn', resolve);
+        child.once('error', reject);
+      });
+      child.unref();
+    } catch (error) {
+      console.error(`[relay] Could not start the new Relay Deck process: ${error.message}`);
+      if (logFd !== null) fs.closeSync(logFd);
+      process.exit(1);
+    }
+    fs.closeSync(logFd);
+    process.exit(0);
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (error) => console.error('[relay] Unhandled rejection:', error));
+  process.on('uncaughtException', (error) => console.error('[relay] Uncaught exception:', error));
+
+  await engine.start();
+  await pollOnce();
+
+  pollTimer = setInterval(() => {
+    pollOnce().catch((error) => console.error('[relay] Poll failed:', error.message));
+  }, 500);
+
+  server.on('error', async (error) => {
+    console.error(`[relay] HTTP server error: ${error.message}`);
+    clearInterval(pollTimer);
+    outputs.stopAll();
+    await engine.stop();
+    process.exit(1);
+  });
+
+  server.listen(DASHBOARD_PORT, DASHBOARD_HOST, () => {
+    const host = effectivePublicHost(config) || hostInfo.detectedHost;
+    console.log(`Relay Deck ${APP_VERSION} is running.`);
+    console.log(`Dashboard: http://${DASHBOARD_HOST === '0.0.0.0' ? '127.0.0.1' : DASHBOARD_HOST}:${DASHBOARD_PORT}`);
+    console.log(`DJI Fly RTMP address: rtmp://${host}:${config.ports.rtmp}/live`);
+    console.log(`DJI Fly stream key:   ${STREAM_KEY}`);
+    if (!lastSnapshot?.engine?.online) {
+      console.log(`Engine note: ${lastSnapshot?.engine?.lastError || 'MediaMTX is still starting.'}`);
+    }
+    if (!outputs.ffmpegAvailable) {
+      console.log('[relay] FFmpeg is missing. Browser output will carry video only for AAC audio.');
+    }
+  });
+}
+
+main().catch((error) => {
+  console.error('[relay] Failed to start:', error);
+  process.exit(1);
+});
