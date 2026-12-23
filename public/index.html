@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#E8E3D5">
+  <title>Relay Deck · Drone link router</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/saira-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/ibm-plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#outputs">Skip to outputs</a>
+
+  <div class="page">
+    <header class="masthead">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <rect width="48" height="48" rx="12" fill="#1B4BE0"/>
+          <path d="M12 32a13 13 0 0 1 13-13" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M12 39a20 20 0 0 1 20-20" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".62"/>
+          <circle cx="33" cy="32" r="4.2" fill="#fff"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">Relay Deck</span>
+          <span class="brand-tagline">Drone link router for vMix</span>
+        </div>
+      </div>
+      <div class="masthead-right">
+        <div class="engine-chip" id="engine-chip" data-state="pending" role="status">
+          <span class="engine-dot" aria-hidden="true"></span>
+          <span id="engine-label">Starting engine</span>
+        </div>
+        <div class="clock" aria-hidden="true">
+          <span id="clock-utc">--:--:--</span>
+          <span class="clock-zone">UTC</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="left-col">
+        <section class="monitor-card" aria-labelledby="monitor-title">
+          <div class="monitor-head">
+            <div>
+              <span class="section-kicker">Monitor</span>
+              <h1 id="monitor-title">Waiting for a feed</h1>
+            </div>
+            <span class="monitor-pill" id="monitor-state" data-state="off">
+              <span class="pill-dot" aria-hidden="true"></span>
+              <span id="monitor-state-label">Standby</span>
+            </span>
+          </div>
+
+          <div class="screen" id="screen">
+            <video id="preview-video" playsinline muted autoplay aria-label="Low-latency preview of the drone feed"></video>
+
+            <div class="screen-idle" id="screen-idle" data-mode="waiting">
+              <div class="scope" aria-hidden="true">
+                <span class="scope-ring"></span>
+                <span class="scope-ring scope-ring-inner"></span>
+                <span class="scope-axis"></span>
+                <span class="scope-pip"></span>
+              </div>
+              <p class="idle-title" id="idle-title">Waiting for the drone</p>
+              <p class="idle-text" id="idle-text">Start a custom RTMP livestream in DJI Fly. The preview appears here a moment after the feed goes live.</p>
+            </div>
+
+            <div class="screen-top">
+              <span class="on-air" id="screen-live" hidden><span class="on-air-dot" aria-hidden="true"></span>Live</span>
+              <span class="screen-format" id="screen-format" hidden></span>
+            </div>
+
+            <div class="screen-controls" id="screen-controls" hidden>
+              <button type="button" class="screen-btn" id="mute-btn" aria-label="Unmute preview" title="Unmute preview">
+                <svg id="icon-volume-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 5 6m0-6-5 6"/></svg>
+                <svg id="icon-volume-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+              </button>
+              <button type="button" class="screen-btn" id="fullscreen-btn" aria-label="Enter fullscreen" title="Enter fullscreen">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="telemetry" aria-label="Stream telemetry">
+            <div class="tel">
+              <span class="tel-label">Bitrate</span>
+              <span class="tel-value" id="stat-bitrate">—</span>
+            </div>
+            <div class="tel">
+              <span class="tel-label">Video</span>
+              <span class="tel-value" id="stat-video">—</span>
+            </div>
+            <div class="tel">
+              <span class="tel-label">Audio</span>
+              <span class="tel-value" id="stat-audio">—</span>
+            </div>
+            <div class="tel">
+              <span class="tel-label">Uptime</span>
+              <span class="tel-value" id="stat-uptime">—</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel ingest-panel" aria-labelledby="ingest-title">
+          <div class="panel-head">
+            <div>
+              <span class="section-kicker">Ingest</span>
+              <h2 id="ingest-title">Point DJI Fly here</h2>
+            </div>
+            <span class="port-chip" id="ingest-port-chip">RTMP · TCP 1935</span>
+          </div>
+          <p class="panel-lede">In DJI Fly, open Transmission > Live Streaming Platforms > RTMP. Enter this address and stream key, then start the livestream.</p>
+
+          <div class="field-grid two">
+            <div class="copy-field">
+              <span class="copy-label" id="rtmp-address-label">RTMP address</span>
+              <div class="copy-row">
+                <code id="rtmp-address" aria-labelledby="rtmp-address-label">rtmp://…</code>
+                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-address" aria-label="Copy RTMP address" title="Copy RTMP address">
+                  <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="copy-field">
+              <span class="copy-label" id="rtmp-key-label">Stream key</span>
+              <div class="copy-row">
+                <code id="rtmp-key" aria-labelledby="rtmp-key-label">drone</code>
+                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-key" aria-label="Copy stream key" title="Copy stream key">
+                  <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="copy-field full-field">
+            <span class="copy-label" id="rtmp-url-label">Full URL, for apps that take one field</span>
+            <div class="copy-row">
+              <code id="rtmp-url" aria-labelledby="rtmp-url-label">rtmp://…</code>
+              <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-url" aria-label="Copy full RTMP URL" title="Copy full RTMP URL">
+                <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <p class="fine-print">Leaving the stream key blank in DJI Fly also works. The feed is accepted at <code id="rtmp-direct">rtmp://…/live</code>.</p>
+        </section>
+
+        <section class="panel route-panel" aria-labelledby="route-title">
+          <div class="panel-head">
+            <div>
+              <span class="section-kicker">Into vMix</span>
+              <h2 id="route-title">Pick a route</h2>
+            </div>
+          </div>
+          <div class="route-grid">
+            <div class="route">
+              <span class="route-name">NDI</span>
+              <p>Lowest latency on a local network. Add Input > NDI / OMT > select the Relay Deck source.</p>
+            </div>
+            <div class="route">
+              <span class="route-name">SRT</span>
+              <p>Best over Wi-Fi or the internet. Add Input > Stream / SRT > SRT Caller.</p>
+            </div>
+            <div class="route">
+              <span class="route-name">Browser</span>
+              <p>No extra decoder. Add Input > Web Browser > paste the watch URL.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="right-col" id="outputs" aria-label="Outputs">
+        <div class="rack-head">
+          <div>
+            <span class="section-kicker">Output rack</span>
+            <h2>Routes to vMix</h2>
+          </div>
+          <div class="rack-actions">
+            <span class="dirty-note" id="dirty-note" hidden>Unsaved changes</span>
+            <div class="rack-buttons">
+              <button type="button" class="btn btn-ghost" id="discard-btn" hidden>Discard</button>
+              <button type="button" class="btn btn-primary" id="apply-btn" disabled>Apply changes</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="output-form" novalidate>
+          <article class="output-card output-ndi" data-output="ndi" aria-labelledby="ndi-title">
+            <div class="output-head">
+              <div class="output-title">
+                <span class="output-glyph" aria-hidden="true">N</span>
+                <div>
+                  <h3 id="ndi-title">NDI</h3>
+                  <p class="output-sub">Lowest latency on a local network</p>
+                </div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="ndi-enabled" role="switch" aria-label="Enable NDI output">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+
+            <div class="output-body">
+              <div class="output-status" id="ndi-status" data-state="off">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span class="status-label" id="ndi-status-label">Off</span>
+                <span class="status-detail" id="ndi-status-detail"></span>
+              </div>
+
+              <div class="field">
+                <label for="ndi-name">Source name in NDI</label>
+                <input type="text" id="ndi-name" maxlength="48" autocomplete="off" spellcheck="false" placeholder="DJI Drone">
+              </div>
+              <p class="hint">vMix lists it as <code id="ndi-appears">HOST (DJI Drone)</code>.</p>
+
+              <div class="notice notice-warn" id="ndi-runtime-note" hidden>
+                <strong>NDI runtime needed</strong>
+                <p>Install the NDI SDK on this machine to send NDI. The sender starts when the feed is live and the runtime is found.</p>
+                <a href="https://ndi.video/for-developers/ndi-sdk/download/" target="_blank" rel="noopener noreferrer">Get the NDI SDK</a>
+              </div>
+
+              <div class="notice notice-error" id="ndi-error" hidden>
+                <strong>NDI sender stopped</strong>
+                <p id="ndi-error-text"></p>
+                <div class="notice-actions">
+                  <button type="button" class="btn btn-small" id="ndi-retry">Retry NDI</button>
+                  <a id="ndi-error-link" href="https://ndi.video/for-developers/ndi-sdk/download/" target="_blank" rel="noopener noreferrer" hidden>Get the NDI SDK</a>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="output-card output-srt" data-output="srt" aria-labelledby="srt-title">
+            <div class="output-head">
+              <div class="output-title">
+                <span class="output-glyph" aria-hidden="true">S</span>
+                <div>
+                  <h3 id="srt-title">SRT</h3>
+                  <p class="output-sub">Stable transport over Wi-Fi or internet</p>
+                </div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="srt-enabled" role="switch" aria-label="Enable SRT output">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+
+            <div class="output-body">
+              <div class="output-status" id="srt-status" data-state="off">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span class="status-label" id="srt-status-label">Off</span>
+                <span class="status-detail" id="srt-status-detail"></span>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="srt-port">UDP port</label>
+                  <input type="number" id="srt-port" inputmode="numeric" min="1024" max="65535" step="1" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="srt-latency">Latency in ms</label>
+                  <input type="number" id="srt-latency" inputmode="numeric" min="20" max="5000" step="10" autocomplete="off">
+                </div>
+              </div>
+
+              <div class="copy-field">
+                <span class="copy-label" id="srt-url-label">SRT URL</span>
+                <div class="copy-row">
+                  <code id="srt-url" aria-labelledby="srt-url-label">srt://…</code>
+                  <button type="button" class="icon-btn copy-btn" data-copy-target="srt-url" aria-label="Copy SRT URL" title="Copy SRT URL">
+                    <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                    <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <p class="hint">In vMix choose Add Input > Stream / SRT > SRT Caller, then enter these fields.</p>
+              <dl class="vmix-fields" aria-label="SRT settings for vMix">
+                <dt>Stream type</dt><dd>Caller</dd>
+                <dt>Hostname</dt><dd id="srt-vmix-host">…</dd>
+                <dt>Port</dt><dd id="srt-vmix-port">8890</dd>
+                <dt>Latency (ms)</dt><dd id="srt-vmix-latency">120</dd>
+                <dt>Stream ID</dt><dd id="srt-vmix-streamid">read:live/drone</dd>
+              </dl>
+              <p class="hint">Latency is the buffer SRT uses to recover lost packets. 120 ms suits a clean LAN. Raise it for Wi-Fi or the internet.</p>
+            </div>
+          </article>
+
+          <article class="output-card output-browser" data-output="browser" aria-labelledby="browser-title">
+            <div class="output-head">
+              <div class="output-title">
+                <span class="output-glyph" aria-hidden="true">B</span>
+                <div>
+                  <h3 id="browser-title">Browser</h3>
+                  <p class="output-sub">No extra decoder, runs inside vMix</p>
+                </div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="browser-enabled" role="switch" aria-label="Enable browser output">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+
+            <div class="output-body">
+              <div class="output-status" id="browser-status" data-state="off">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span class="status-label" id="browser-status-label">Off</span>
+                <span class="status-detail" id="browser-status-detail"></span>
+              </div>
+
+              <div class="copy-field">
+                <span class="copy-label" id="browser-url-label">Watch URL for the vMix Web Browser input</span>
+                <div class="copy-row">
+                  <code id="browser-url" aria-labelledby="browser-url-label">http://…/watch</code>
+                  <div class="copy-actions">
+                    <button type="button" class="icon-btn copy-btn" data-copy-target="browser-url" aria-label="Copy watch URL" title="Copy watch URL">
+                      <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                      <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                    </button>
+                    <a class="icon-btn" id="browser-open" href="/watch" target="_blank" rel="noopener" aria-label="Open watch page in a new tab" title="Open watch page in a new tab">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <div class="browser-meta">
+                <span class="meta-label">Audio in browser</span>
+                <span class="meta-value" id="browser-audio">Appears when the feed is live</span>
+              </div>
+
+              <div class="notice notice-warn" id="browser-notice" hidden>
+                <strong>Audio converter unavailable</strong>
+                <p id="browser-notice-text"></p>
+              </div>
+
+              <p class="hint">In vMix choose Add Input > Web Browser and paste the watch URL. The page connects back to WebRTC TCP port <code id="browser-vmix-port">8889</code> and UDP port <code id="browser-vmix-ice">8189</code>, so open both in the firewall. The page shows only the video, with no buttons to capture.</p>
+            </div>
+          </article>
+
+          <article class="output-card output-ports" aria-labelledby="ports-title">
+            <div class="output-head">
+              <div class="output-title">
+                <span class="output-glyph" aria-hidden="true">P</span>
+                <div>
+                  <h3 id="ports-title">Network ports</h3>
+                  <p class="output-sub">Listeners for the dashboard, DJI Fly and WebRTC</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="output-body">
+              <div class="field-row ports-row">
+                <div class="field">
+                  <label for="rtmp-port">RTMP (TCP)</label>
+                  <input type="number" id="rtmp-port" inputmode="numeric" min="1024" max="65535" step="1" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="webrtc-port">WebRTC (TCP)</label>
+                  <input type="number" id="webrtc-port" inputmode="numeric" min="1024" max="65535" step="1" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="webrtc-ice-port">WebRTC media (UDP)</label>
+                  <input type="number" id="webrtc-ice-port" inputmode="numeric" min="1024" max="65535" step="1" autocomplete="off">
+                </div>
+              </div>
+              <p class="hint">RTMP (TCP) is the DJI Fly ingest. WebRTC (TCP) handles the player connection. WebRTC media (UDP) carries the video and audio. Ports must be 1024 to 65535 and must not collide with each other or the server port.</p>
+              <div class="field-row server-port-row">
+                <div class="field">
+                  <label for="server-port">Server port (dashboard + /watch)</label>
+                  <input type="number" id="server-port" inputmode="numeric" min="1024" max="65535" step="1" autocomplete="off" aria-describedby="server-port-hint server-port-error">
+                  <p class="field-error" id="server-port-error" role="alert" hidden></p>
+                </div>
+              </div>
+              <p class="hint" id="server-port-hint">The server port serves this dashboard and the watch page. A new server port takes effect only after you restart Relay Deck. Until then, this page stays on the current port.</p>
+              <div class="notice notice-warn" id="server-port-notice" hidden>
+                <strong>Restart needed</strong>
+                <p id="server-port-notice-text"></p>
+                <div class="notice-actions">
+                  <button type="button" class="btn btn-small btn-primary" id="restart-server-btn" hidden>Restart Relay Deck</button>
+                </div>
+              </div>
+              <p class="hint">Changing WebRTC ports keeps the RTMP ingest connected; open browser viewers reconnect. Changing the RTMP port moves the DJI Fly address and reloads the RTMP listener; a live DJI Fly feed must reconnect on the new port.</p>
+            </div>
+          </article>
+
+          <details class="panel address-panel" id="address-panel">
+            <summary>
+              <span class="address-summary">
+                <span class="section-kicker">Addressing</span>
+                <span class="address-summary-main">Links currently use <code id="address-summary">…</code></span>
+              </span>
+              <span class="summary-action">Change</span>
+            </summary>
+            <div class="address-body">
+              <div class="field">
+                <label for="public-host">Public host override <span class="optional">optional</span></label>
+                <input type="text" id="public-host" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or relay.example.com">
+              </div>
+              <p class="hint">Leave blank to use the detected LAN address. Set a LAN IP, public IP or DNS name that both the drone controller and the vMix computer can reach.</p>
+              <p class="hint">Detected on this machine: <code id="detected-host">…</code>. Dashboard port <span id="address-dash-port">3000</span>, RTMP <span id="address-rtmp-port">1935</span>/TCP, SRT <span id="address-srt-port">8890</span>/UDP, WebRTC <span id="address-webrtc-port">8889</span>/TCP and <span id="address-ice-port">8189</span>/UDP.</p>
+            </div>
+          </details>
+        </form>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <p>Built on MediaMTX, FFmpeg and ndi-streamer. Use on a trusted network: the dashboard has no login.</p>
+      <p class="engine-error" id="engine-error" hidden></p>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
