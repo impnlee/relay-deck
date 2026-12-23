@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <title>Relay Deck · Watch</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/saira-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/ibm-plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/watch.css">
+</head>
+<body>
+  <main class="watch-stage" id="watch-stage">
+    <video id="watch-video" playsinline autoplay muted aria-label="Live drone feed"></video>
+    <div class="watch-message" id="watch-message" role="status" aria-live="polite">
+      <span class="watch-mark">Relay Deck</span>
+      <h1 id="watch-title">Waiting for the drone</h1>
+      <p id="watch-text">Start the RTMP livestream in DJI Fly. This page shows the feed automatically.</p>
+    </div>
+  </main>
+  <script type="module" src="/watch.js"></script>
+</body>
+</html>
