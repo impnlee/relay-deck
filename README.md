@@ -1,0 +1,278 @@
+# Relay Deck
+
+Low-latency RTMP ingest for DJI Fly with three output routes into vMix:
+
+- **NDI** for the lowest latency on a local network.
+- **SRT** for stable transport over Wi-Fi or the internet.
+- **Browser** for a page you can load in the vMix Web Browser input.
+
+Relay Deck is a small Node.js server and dashboard. It wraps [MediaMTX](https://mediamtx.org/) for media routing, uses FFmpeg to convert the browser audio to Opus, and uses [ndi-streamer](https://github.com/lowlevelmetal/ndi-streamer) to send NDI.
+
+## Requirements
+
+- Linux x86_64 for the automatic setup (Ubuntu 22.04 or newer is a good fit).
+- Node.js 20 or newer.
+- `curl`, `tar` and `xz` for the setup script.
+- The **NDI runtime** for NDI output only. It is licensed separately by Vizrt NDI AB. See [NDI output](#ndi-output).
+
+The setup script downloads pinned versions of MediaMTX v1.23.0, ndi-streamer 2.0.1 and FFmpeg 6.0.1 static. It checks each SHA-256 checksum and installs them in `bin/`. Expect about 170 MB of binaries.
+
+## Quick start
+
+```bash
+npm run setup
+npm start
+```
+
+Open `http://localhost:3000` on the server, or `http://<server-ip>:3000` from another machine.
+
+The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. The default settings are:
+
+- RTMP ingest on TCP port 1935.
+- WebRTC on TCP port 8889 and UDP port 8189.
+- Browser output on.
+- SRT output on, UDP port 8890, 120 ms latency.
+- NDI output off.
+
+## Connect DJI Fly
+
+1. Connect the drone controller and the Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
+2. In DJI Fly, open `GO FLY` → `...` → `Transmission` → `Live Streaming Platforms` → `RTMP`.
+3. Enter the RTMP address shown in the dashboard. The default is `rtmp://<server-ip>:1935/live`.
+4. Enter the stream key. The default is `drone`.
+5. Start the livestream.
+
+The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. Relay Deck accepts both of these forms:
+
+- With a stream key: `rtmp://<server-ip>:1935/live/drone` (address `rtmp://<server-ip>:1935/live`, key `drone`).
+- Without a stream key: `rtmp://<server-ip>:1935/live` (leave the stream key field blank).
+
+The dashboard follows whichever path becomes live. The SRT stream ID and NDI input follow the active path. If you change the RTMP port, use the new RTMP address shown in the dashboard.
+
+If the controller and vMix must reach the server through another address, open **Addressing** in the dashboard and set **Public host override**. You can also set the `PUBLIC_HOST` environment variable.
+
+## Use the outputs in vMix
+
+Use the **Output rack** in the dashboard. Turn outputs on or off, change their settings, and click **Apply changes**. Changes to outputs, WebRTC ports, SRT, and the public host keep the active RTMP ingest connected. A change to the RTMP port moves the DJI Fly address and closes the current DJI Fly connection. See [Configuration](#configuration).
+
+### NDI output
+
+1. Install the NDI runtime on the Relay Deck server (see [NDI runtime](#ndi-runtime)).
+2. Turn on **NDI**, set the source name, and click **Apply changes**.
+3. In vMix, choose **Add Input → NDI / OMT** and select the source.
+
+NDI shows the machine name before the source name. For a source named `DJI Drone` on a machine named `relay`, vMix lists `relay (DJI Drone)`.
+
+The sender starts when the NDI output is on and the feed is live. It stops when the feed ends or the output is turned off. If the runtime is missing, the card shows the error and a **Retry NDI** button.
+
+### SRT output
+
+1. Turn on **SRT** and click **Apply changes**.
+2. In vMix, choose **Add Input → Stream / SRT → SRT Caller**.
+3. Enter the fields shown in the SRT card:
+
+| vMix field | Default value |
+| --- | --- |
+| Stream type | `Caller` |
+| Hostname | Server address shown in the card |
+| Port | `8890` |
+| Latency (ms) | `120` |
+| Stream ID | `read:live/drone` |
+
+If the feed uses the keyless path, the Stream ID is `read:live`. The dashboard updates the Stream ID and SRT URL automatically.
+
+`Latency (ms)` is the buffer SRT can use to recover lost packets. 120 ms works on a clean LAN. Raise it for Wi-Fi or the internet. Relay Deck applies the same value as the SRT minimum latency, so keep the vMix value equal to or higher than the dashboard value.
+
+The generic SRT URL in the card works with tools such as FFmpeg. It does not include a latency value, so the server minimum applies.
+
+### Browser output
+
+1. Turn on **Browser** and click **Apply changes**.
+2. In vMix, choose **Add Input → Web Browser**.
+3. Paste the **Watch URL**, for example `http://<server-ip>:3000/watch`.
+
+The `/watch` page uses the dashboard port. Its player also connects to the configured WebRTC ports: TCP 8889 and UDP 8189 by default. Open both ports in the server firewall. The Browser card shows the current ports.
+
+The `/watch` page shows only the video. It has no controls or status card in the video area while the feed is live, so vMix does not capture interface elements. It reconnects by itself after a short interruption.
+
+The page uses WebRTC, which keeps the player jitter buffer at zero. Actual delay depends on the network and the frame rate.
+
+DJI Fly sends AAC audio. Browsers do not take AAC in WebRTC, so Relay Deck uses FFmpeg to copy the H.264 video and convert the audio to Opus on a second internal path. This path is ready about two seconds after the feed. If FFmpeg is missing, the browser output still works with video only.
+
+Some browsers block autoplay with sound. If vMix shows the video but no sound, turn on browser interaction in vMix and click the preview once, or use NDI or SRT for audio.
+
+## Ports
+
+Change the RTMP, WebRTC and SRT ports and the server port in the dashboard. The server port serves the dashboard and the `/watch` page. A server port change needs a Relay Deck restart. Use the **Restart Relay Deck** button in the dashboard notice to do it, or restart Relay Deck yourself. The `PORT` environment variable still works and overrides the saved server port for that start.
+
+| Setting | Default | Protocol | Use | Reachable from LAN? |
+| --- | --- | --- | --- | --- |
+| `serverPort` | `3000` | TCP | Dashboard and `/watch` page | Yes |
+| `ports.rtmp` | `1935` | TCP | RTMP ingest from DJI Fly | Yes |
+| `ports.webrtc` | `8889` | TCP | WebRTC handshake (WHEP) | Yes, for browser output |
+| `ports.webrtcIceUdp` | `8189` | UDP | WebRTC media | Yes, for browser output |
+| `outputs.srt.port` | `8890` | UDP | SRT output | Yes, for SRT output |
+| fixed | `8554` | TCP | Internal FFmpeg audio converter | No, localhost only |
+| fixed | `9997` | TCP | Internal MediaMTX control API | No, localhost only |
+
+Open the ports you use in the server firewall. Audio converter traffic stays on localhost.
+
+## NDI runtime
+
+NDI output needs the NDI runtime (`libndi.so`) on the Relay Deck server. The runtime comes with the NDI SDK or NDI Tools. It is not included in this project.
+
+Download the NDI SDK for Linux from <https://ndi.video/for-developers/ndi-sdk/download/>. Then do one of these:
+
+- Copy `lib/x86_64-linux-gnu/libndi.so*` from the SDK to `/usr/local/lib` and run `sudo ldconfig`.
+- Point Relay Deck at the library directory:
+
+  ```bash
+  NDI_RUNTIME_DIR_V6="/path/to/NDI SDK for Linux/lib/x86_64-linux-gnu" npm start
+  ```
+
+Check that the library can be found:
+
+```bash
+ldconfig -p | grep -i libndi
+```
+
+NDI discovery uses mDNS. On Linux, run `avahi-daemon` so other machines can find the source. Allow mDNS (UDP 5353) and the NDI TCP ports through the firewall. If discovery is unreliable across subnets, use an NDI Discovery Server.
+
+If Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
+
+## Configuration
+
+Relay Deck stores its settings in `data/config.json`:
+
+```json
+{
+  "serverPort": 3000,
+  "publicHost": "",
+  "ports": { "rtmp": 1935, "webrtc": 8889, "webrtcIceUdp": 8189 },
+  "outputs": {
+    "browser": { "enabled": true },
+    "srt": { "enabled": true, "port": 8890, "latencyMs": 120 },
+    "ndi": { "enabled": false, "name": "DJI Drone" }
+  }
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `serverPort` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `ports.webrtc`. Not 8554 or 9997. Takes effect after a Relay Deck restart. |
+| `publicHost` | Empty for auto-detect, or an IPv4 address, IPv6 address or hostname. No scheme, port or path. |
+| `ports.rtmp` | Whole number from 1024 to 65535. Must differ from `ports.webrtc` and `serverPort`. Not 8554 or 9997. |
+| `ports.webrtc` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `serverPort`. Not 8554 or 9997. |
+| `ports.webrtcIceUdp` | Whole number from 1024 to 65535. Must differ from the SRT port. Not 5353. |
+| `outputs.browser.enabled` | `true` or `false`. |
+| `outputs.srt.enabled` | `true` or `false`. |
+| `outputs.srt.port` | Whole number from 1024 to 65535. Must differ from `ports.webrtcIceUdp`. Not 5353. |
+| `outputs.srt.latencyMs` | Whole number from 20 to 5000. |
+| `outputs.ndi.enabled` | `true` or `false`. |
+| `outputs.ndi.name` | 1 to 48 characters. |
+
+Relay Deck checks each change before it saves it. A new port must be free on the server. A port that is already used by another program fails with an error in the dashboard.
+
+Applied changes use hot reload. Relay Deck writes the config file and sends the same values to MediaMTX through its control API, so listeners move without a full restart.
+
+- Changing WebRTC ports, SRT settings, browser output, NDI settings, or the public host keeps the active RTMP ingest connected. Open browser viewers reconnect after WebRTC restarts.
+- Changing the RTMP port moves the RTMP listener without restarting Relay Deck or MediaMTX. MediaMTX closes the current RTMP connection when its listen port changes. If a feed was live, the dashboard shows a warning with the new DJI Fly address. Update DJI Fly and start the stream again.
+- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart Relay Deck** button. The button stops Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on the new port. The restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart Relay Deck yourself. Until the restart, the current port keeps working.
+- Changing the NDI name restarts the NDI sender.
+
+Old config files without a `ports` object still load. Missing port values use their defaults.
+
+The generated MediaMTX configuration is `run/mediamtx.yml`. Relay Deck overwrites this file. Change `data/config.json` or use the dashboard instead.
+
+### Environment variables
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `PORT` | unset | Optional dashboard port. Whole number from 1024 to 65535. Overrides `serverPort` for this start. Must differ from `ports.rtmp` and `ports.webrtc`. If the value is not valid, Relay Deck prints a warning and uses `serverPort`. A restart from the dashboard starts Relay Deck without `PORT`. |
+| `HOST` | `0.0.0.0` | Dashboard bind address. |
+| `PUBLIC_HOST` | empty | Host used in links when `publicHost` is empty. |
+| `CONFIG_FILE` | `data/config.json` | Alternate config path. |
+| `MEDIAMTX_PATH` | `bin/mediamtx` | Alternate MediaMTX binary. |
+| `FFMPEG_PATH` | `bin/ffmpeg` | Alternate FFmpeg binary. |
+| `NDISTREAMER_PATH` | `bin/ndistreamer` | Alternate ndi-streamer binary. |
+| `NDI_RUNTIME_DIR_V6` | unset | Directory with the NDI runtime library. |
+
+## Test without a drone
+
+After `npm run setup`, send a 720p30 H.264 + AAC test feed that looks like the DJI stream:
+
+```bash
+npm run test-signal -- 60
+npm run test-signal -- 60 live
+```
+
+The first command publishes to `/live/drone`. The second publishes to `/live` without a stream key. The dashboard, SRT output and browser output work with this feed. NDI still needs the NDI runtime.
+
+If you changed the RTMP port, tell the test script which port to use:
+
+```bash
+RELAY_RTMP_PORT=1936 npm run test-signal -- 60
+```
+
+## How it works
+
+```text
+DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/drone or /live
+                        │
+                        ├── SRT output ──▶ vMix (SRT Caller)
+                        │
+                        ├── ffmpeg copy video + AAC→Opus ──▶ /live_webrtc ──▶ WebRTC ──▶ vMix Web Browser
+                        │
+                        └── ndi-streamer ──▶ NDI ──▶ vMix (NDI / OMT)
+```
+
+- `server/index.js` runs the HTTP server, API and process coordination.
+- `server/mediamtx.js` writes the MediaMTX config, starts the engine, and reads its state through the local control API.
+- `server/outputs.js` manages the NDI sender and the FFmpeg audio converter.
+- `server/state.js` builds the dashboard state from the engine, active ingest path and output processes.
+- `public/` contains the dashboard, the `/watch` page and the WHEP player.
+- `scripts/setup.js` downloads and verifies the binaries.
+- `scripts/test-signal.sh` sends the test feed.
+
+The engine polls about twice per second. The dashboard polls the state once per second.
+
+## Troubleshooting
+
+**The dashboard loads, but the preview says it is reconnecting.**
+The browser needs the configured WebRTC media UDP port (default 8189) to reach the server, and the configured WebRTC TCP port (default 8889) for the handshake. Open both in the firewall. If the server is behind NAT, set the public host and forward the WebRTC UDP port. A VPN or guest Wi-Fi network can also block the connection.
+
+**DJI Fly will not connect.**
+Check that the RTMP address uses the server's reachable IP address and the current RTMP port. The default port is 1935. The dashboard shows the current address. The controller and server must be on the same network. If the auto-detected host is wrong, set **Public host override**.
+
+**The feed stopped after I changed the RTMP port.**
+This is expected. MediaMTX closes the current RTMP connection when the listen port changes. Update DJI Fly with the new RTMP address from the dashboard, then start the stream again. Changes to SRT, WebRTC and NDI settings do not stop the RTMP feed.
+
+**The Restart Relay Deck button did not reopen the dashboard.**
+Read the message on the page. The saved server port must be free when you click the button; if it is busy, Relay Deck refuses the restart and keeps running on the current port. If Relay Deck did stop but the page did not reopen, open the new address shown in the notice, and check `run/relay.log` for the error.
+
+**A port change is rejected.**
+Read the message in the dashboard. Invalid server port values and port collisions show under the server port field and in a toast. Ports must be 1024 to 65535. TCP ports must not collide with each other or the server port. UDP ports must not collide with each other. Ports 8554, 9997 and 5353 are reserved. A new port must also be free on the server.
+
+**SRT is on, but the status says "Not listening".**
+The UDP port is already in use, collides with the WebRTC media UDP port, or is reserved. Pick another port and apply again. The engine error at the bottom of the dashboard gives the MediaMTX message.
+
+**The browser output has no audio.**
+Run `npm run setup` so `bin/ffmpeg` exists, or set `FFMPEG_PATH`. Check **Audio in browser** in the Browser card: it should say `Opus, 48 kHz stereo` when the feed is live. If vMix shows video but no sound, enable browser interaction and click the preview once.
+
+**NDI sender stopped.**
+Install the NDI runtime on the server, or set `NDI_RUNTIME_DIR_V6`, then click **Retry NDI**. Confirm the binary is present with `bin/ndistreamer --version`.
+
+**The test signal says FFmpeg was not found.**
+Run `npm run setup`.
+
+## Limits
+
+- One RTMP feed per server.
+- No recording, authentication or multi-tenant access. Run it on a trusted LAN only.
+- Tested with H.264 video and AAC audio, which is the DJI Fly RTMP format.
+- Browser playback needs H.264 without B-frames for reliable WebRTC support. DJI Fly's baseline stream meets this.
+- NDI sending needs the NDI runtime, which is not downloaded by the setup script.
+
+## Third-party software
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
