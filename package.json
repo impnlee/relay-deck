@@ -1,0 +1,15 @@
+{
+  "name": "relay-deck",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Low-latency RTMP ingest for DJI Fly with configurable NDI, SRT and browser outputs for vMix.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "start": "node server/index.js",
+    "test-signal": "bash scripts/test-signal.sh"
+  }
+}
