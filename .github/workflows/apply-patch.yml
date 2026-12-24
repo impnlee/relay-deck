@@ -13,7 +13,7 @@ jobs:
           ref: main
       - name: Apply the patch
         run: |
-          tr -d '\n' < tmp-patch/guard.b64 | base64 -d | gunzip > /tmp/guard.patch
+          { tr -d '\n' < tmp-patch/guard-a.txt; tr -d '\n' < tmp-patch/guard-b.txt; } | base64 -d | gunzip > /tmp/guard.patch
           echo '582e4dd8bb03a23bec02ae0cc87cc2108af3606a6bcd7059e9f492a05efed2f0  /tmp/guard.patch' | sha256sum -c
           git apply /tmp/guard.patch
       - name: Commit the files
