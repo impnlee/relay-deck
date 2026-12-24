@@ -19,6 +19,13 @@
   font-display: swap;
   src: url('/fonts/ibm-plex-sans-600.woff2') format('woff2');
 }
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/space-grotesk-700.woff2') format('woff2');
+}
 
 * {
   box-sizing: border-box;
@@ -74,10 +81,36 @@ body {
 }
 
 .watch-mark {
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #f2f5ff;
+}
+
+.watch-logo {
+  width: auto;
+  height: 27px;
+  filter: drop-shadow(0 4px 14px rgba(61, 107, 245, 0.55));
+}
+
+.watch-word {
+  font-family: 'Space Grotesk', 'IBM Plex Sans', system-ui, sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  background: linear-gradient(100deg, #9fe9ff 0%, #b9b6ff 55%, #d3b0ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.watch-product {
+  font-family: 'Saira Condensed', 'Arial Narrow', sans-serif;
+  font-size: 20px;
   font-weight: 600;
-  color: #9db9ff;
+  line-height: 1;
+  color: #f2f5ff;
 }
 
 .watch-message h1 {
