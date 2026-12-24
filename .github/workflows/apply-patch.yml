@@ -11,19 +11,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Step one
+      - name: Apply the patch
         run: |
           B64=/tmp/all.b64
           : > $B64
-          for i in 00 01 02 03 14 15; do tr -d '\n' < tmp-patch/win-$i.b64 >> $B64; done
-          for i in 04 05 06 07 08 09 10 11 12 13; do for j in 00 01; do tr -d '\n' < tmp-patch/w$i-$j.txt >> $B64; done; done
-          echo "b64 bytes: $(wc -c < $B64)" > apply-log.txt
-          base64 -d $B64 | gunzip > /tmp/win.patch 2>> apply-log.txt || echo 'decode failed' >> apply-log.txt
-          sha256sum /tmp/win.patch >> apply-log.txt || true
-      - name: Commit log
+          for i in 00 01 02 03 14 15; do tr -d '\r\n' < tmp-patch/win-$i.b64 >> $B64; done
+          for i in 04 05 06 07 08 09 10 11 12 13; do for j in 00 01; do tr -d '\r\n' < tmp-patch/w$i-$j.txt >> $B64; done; done
+          echo >> $B64
+          echo "b64 bytes: $(wc -c < $B64)"
+          base64 -d $B64 > /tmp/all.gz
+          ls -l /tmp/all.gz
+          gunzip -c /tmp/all.gz > /tmp/win.patch
+          echo '55d683ead95da6178a58245fe78b2c51fba2ae5a2dbc23b58457447fbb79a8ce  /tmp/win.patch' | sha256sum -c
+          git apply --verbose /tmp/win.patch
+      - name: Commit the files
         run: |
           git config user.name impnlee
           git config user.email impnlee@users.noreply.github.com
-          git add apply-log.txt
-          git commit -m 'Apply log' || true
+          git rm -q apply-log.txt || true
+          git add -A
+          git status --short
+          git commit -m 'Add Windows support and Windows autostart, remove Linux-only autostart installer'
           git push origin main
