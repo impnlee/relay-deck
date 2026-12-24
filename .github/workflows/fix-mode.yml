@@ -1,0 +1,21 @@
+name: Fix script mode
+on:
+  push:
+    paths: [tmp-patch/mode-trigger.txt]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set executable bit
+        run: |
+          git config user.name impnlee
+          git config user.email impnlee@users.noreply.github.com
+          chmod +x scripts/install.sh
+          git add scripts/install.sh
+          git commit -m "Set executable bit on scripts/install.sh"
+          git push origin main
