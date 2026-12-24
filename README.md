@@ -37,7 +37,7 @@ The script downloads the latest release and unpacks it to `C:\Program Files\impn
 2. Downloads MediaMTX v1.23.0, FFmpeg 9.1 and the RTMP2NDI NDI sender. It checks each SHA-256 checksum.
 3. Adds Windows Firewall rules for `node.exe`, `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` on private and domain networks.
 4. Installs and starts the Windows service `impnlee-relay-deck`, so impnlee Relay Deck starts at boot, before sign-in, and restarts after a crash.
-5. Waits for the dashboard and opens `http://localhost:3000` in the browser.
+5. Waits for the dashboard and opens `http://localhost:5555` in the browser.
 
 To install from the zip instead: unzip `impnlee-relay-deck-<tag>.zip` anywhere and double-click `scripts\Install-Windows.cmd`. It installs in that folder in place.
 
@@ -63,7 +63,7 @@ npm run setup
 npm start
 ```
 
-Open `http://localhost:3000` on the server, or `http://<server-ip>:3000` from another machine.
+Open `http://localhost:5555` on the server, or `http://<server-ip>:5555` from another machine.
 
 The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. The default settings are:
 
@@ -151,7 +151,7 @@ The generic SRT URL in the card works with tools such as FFmpeg. It does not inc
 
 1. Turn on **Browser** and click **Apply changes**.
 2. In vMix, choose **Add Input → Web Browser**.
-3. Paste the **Watch URL**, for example `http://<server-ip>:3000/watch`.
+3. Paste the **Watch URL**, for example `http://<server-ip>:5555/watch`.
 
 The `/watch` page uses the dashboard port. Its player also connects to the configured WebRTC ports: TCP 8889 and UDP 8189 by default. Open both ports in the server firewall. The Browser card shows the current ports.
 
@@ -169,7 +169,7 @@ Change the RTMP, WebRTC and SRT ports and the server port in the dashboard. The 
 
 | Setting | Default | Protocol | Use | Reachable from LAN? |
 | --- | --- | --- | --- | --- |
-| `serverPort` | `3000` | TCP | Dashboard and `/watch` page | Yes |
+| `serverPort` | `5555` | TCP | Dashboard and `/watch` page | Yes |
 | `ports.rtmp` | `1935` | TCP | RTMP ingest from DJI Fly | Yes |
 | `ports.webrtc` | `8889` | TCP | WebRTC handshake (WHEP) | Yes, for browser output |
 | `ports.webrtcIceUdp` | `8189` | UDP | WebRTC media | Yes, for browser output |
@@ -266,7 +266,7 @@ node cli.js service uninstall
 - **Controls**: the dashboard **Server** card shows the service state. The **Restart impnlee Relay Deck** button restarts the service when the server runs as the service; it uses WinSW's `restart!` command. From a terminal, use `node cli.js service restart` (or `sc start impnlee-relay-deck` / `sc stop impnlee-relay-deck` from an elevated prompt).
 - **Reboot**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. With the service installed, autostart counts as on, so the reboot button is available and impnlee Relay Deck starts again at boot without sign-in.
 - **Firewall**: allow `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` (and `node.exe` for the dashboard) through Windows Defender Firewall on private networks. The one-click Windows setup adds these rules for you (group **impnlee Relay Deck**).
-- **Dashboard address**: use the LAN IP or `http://localhost:<serverPort>` (default 3000). The service uses `data/config.json`, not `PORT` or other shell variables.
+- **Dashboard address**: use the LAN IP or `http://localhost:<serverPort>` (default 5555). The service uses `data/config.json`, not `PORT` or other shell variables.
 
 ### Windows Startup folder shortcut (no service installed)
 
@@ -315,7 +315,7 @@ impnlee Relay Deck stores its settings in `data/config.json`:
 
 ```json
 {
-  "serverPort": 3000,
+  "serverPort": 5555,
   "publicHost": "",
   "ports": { "rtmp": 1935, "webrtc": 8889, "webrtcIceUdp": 8189 },
   "outputs": {

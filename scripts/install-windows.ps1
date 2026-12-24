@@ -190,7 +190,7 @@ if ($SkipService) {
 }
 
 # --- Dashboard ----------------------------------------------------------------
-$port = 3000
+$port = 5555
 try {
   $statusJson = & $node 'cli.js' 'status' '--json' | Out-String
   $status = $statusJson | ConvertFrom-Json

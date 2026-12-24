@@ -1,7 +1,7 @@
 import { WhepPlayer, buildWhepUrl } from '/player.js';
 
 const DEFAULT_CONFIG = {
-  serverPort: 3000,
+  serverPort: 5555,
   publicHost: '',
   ports: {
     rtmp: 1935,

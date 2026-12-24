@@ -33,4 +33,4 @@ say "Downloading and checking binaries (about 170 MB)"
 node scripts/setup.js
 
 say "Install complete in $TARGET"
-printf '\nStart impnlee Relay Deck:\n  cd %s\n  npm start\n\nThen open http://localhost:3000\n' "$TARGET"
+printf '\nStart impnlee Relay Deck:\n  cd %s\n  npm start\n\nThen open http://localhost:5555\n' "$TARGET"

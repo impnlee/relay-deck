@@ -26,7 +26,7 @@ if (process.platform === 'win32') {
     process.exit(1);
   });
   child.unref();
-  console.log('impnlee Relay Deck is starting in the background. Open http://localhost:3000 in your browser.');
+  console.log('impnlee Relay Deck is starting in the background. Open http://localhost:5555 in your browser.');
   process.exit(0);
 }
 

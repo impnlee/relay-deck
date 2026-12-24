@@ -3,7 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 
 export const DEFAULTS = Object.freeze({
-  serverPort: 3000,
+  serverPort: 5555,
   publicHost: '',
   ports: {
     rtmp: 1935,
