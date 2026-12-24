@@ -90,6 +90,11 @@ const els = {
   serverPortNotice: $('server-port-notice'),
   serverPortNoticeText: $('server-port-notice-text'),
   restartServerBtn: $('restart-server-btn'),
+  autostartSwitch: $('autostart-enabled'),
+  autostartStatus: $('autostart-status'),
+  serverNote: $('server-note'),
+  rebootBtn: $('reboot-btn'),
+  rebootNotice: $('reboot-notice'),
   publicHost: $('public-host'),
   addressSummary: $('address-summary'),
   detectedHost: $('detected-host'),
@@ -108,10 +113,13 @@ let lastState = null;
 let dirty = false;
 let applying = false;
 let restartingServer = false;
+let autostartBusy = false;
+let rebootBusy = false;
 let serverPortServerError = '';
 let connectionLost = false;
 let previewStatus = 'idle';
 let pollInFlight = false;
+let pollCount = 0;
 let toastTimer = null;
 
 const preview = new WhepPlayer(els.previewVideo, {
@@ -507,6 +515,42 @@ function render(state) {
   els.restartServerBtn.disabled = restartingServer;
   els.restartServerBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
 
+  // Server controls: autostart at boot and reboot.
+  const autostart = state.autostart || null;
+  els.autostartSwitch.checked = Boolean(autostart && autostart.enabled);
+  els.autostartSwitch.disabled = autostartBusy || rebootBusy || !autostart || (!autostart.supported && !autostart.enabled);
+  if (!autostart || !autostart.supported || autostart.needsSetup) {
+    els.autostartStatus.textContent = '';
+  } else if (autostartBusy) {
+    els.autostartStatus.textContent = 'Changing autostart…';
+  } else {
+    els.autostartStatus.textContent = autostart.enabled
+      ? 'impnlee Relay Deck starts when the server boots.'
+      : 'impnlee Relay Deck does not start when the server boots.';
+  }
+  let serverNote;
+  if (rebootBusy) {
+    serverNote = 'Rebooting the server now. This page loses the connection until the server is back.';
+  } else if (autostart && !autostart.supported) {
+    serverNote = autostart.reason;
+  } else if (autostart && autostart.needsSetup) {
+    serverNote = 'Autostart is not set up on this server yet. Run "bash scripts/install-autostart.sh" once on the server, then reload this page.';
+  } else if (autostart && state.config.serverPort !== dashboardPort) {
+    serverNote = savedPortPending
+      ? 'The saved server port is not active yet. Use the Restart impnlee Relay Deck button above, or run "node cli.js restart".'
+      : 'The new server port takes effect after you apply it and restart impnlee Relay Deck, or run "node cli.js restart".';
+  } else {
+    serverNote = 'The dashboard is on the saved server port. To change it, set a new port above and apply.';
+  }
+  els.serverNote.textContent = serverNote;
+  const rebootInfo = state.reboot || null;
+  els.rebootNotice.hidden = Boolean(rebootInfo && !rebootInfo.allowed);
+  els.rebootBtn.disabled = rebootBusy || autostartBusy || restartingServer;
+  els.rebootBtn.textContent = rebootBusy ? 'Rebooting…' : 'Reboot server';
+  if (rebootInfo && !rebootInfo.allowed && (!autostart || autostart.supported) && rebootInfo.reason && rebootInfo.reason !== serverNote) {
+    els.serverNote.textContent = [serverNote, rebootInfo.reason].join(' ');
+  }
+
   // Addressing.
   els.addressSummary.textContent = host;
   els.detectedHost.textContent = state.app.detectedHost;
@@ -515,6 +559,20 @@ function render(state) {
   els.addressSrtPort.textContent = srtPortPreview;
   els.addressWebrtcPort.textContent = webrtcPort;
   els.addressIcePort.textContent = icePort;
+}
+
+async function refreshServerControls() {
+  try {
+    const response = await fetch('/api/autostart', { cache: 'no-store' });
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (!lastState) return;
+    const changed = JSON.stringify([payload.autostart, payload.reboot]) !== JSON.stringify([lastState.autostart, lastState.reboot]);
+    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot };
+    if (changed) render(lastState);
+  } catch {
+    // The next poll reports the connection loss.
+  }
 }
 
 function applyState(state) {
@@ -540,6 +598,7 @@ async function pollState() {
     const state = await response.json();
     connectionLost = false;
     applyState(state);
+    if (pollCount++ % 3 === 0) await refreshServerControls();
   } catch {
     if (!connectionLost) {
       connectionLost = true;
@@ -663,6 +722,54 @@ async function restartServer() {
   }
 }
 
+async function toggleAutostart() {
+  if (autostartBusy || !lastState) return;
+  const enabled = els.autostartSwitch.checked;
+  autostartBusy = true;
+  render(lastState);
+  try {
+    const response = await fetch('/api/autostart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(payload.error || 'Could not change autostart.', 'error', 6000);
+      return;
+    }
+    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot || lastState.reboot };
+    showToast(enabled ? 'Autostart turned on.' : 'Autostart turned off.', 'success');
+  } catch {
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
+  } finally {
+    autostartBusy = false;
+    if (lastState) render(lastState);
+  }
+}
+
+async function rebootServer() {
+  if (rebootBusy) return;
+  const ok = window.confirm('Reboot the server now? The stream stops and the dashboard goes offline until the server is back.');
+  if (!ok) return;
+  rebootBusy = true;
+  if (lastState) render(lastState);
+  try {
+    const response = await fetch('/api/reboot', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      rebootBusy = false;
+      if (lastState) render(lastState);
+      showToast(payload.error || 'Could not reboot the server.', 'error', 6000);
+      return;
+    }
+    showToast('Reboot started. This page reconnects when the server is back.', 'info', 10000);
+  } catch {
+    // The connection can close while the server goes down.
+    showToast('Reboot started. This page reconnects when the server is back.', 'info', 10000);
+  }
+}
+
 async function retryNdi() {
   els.ndiRetry.disabled = true;
   try {
@@ -756,6 +863,8 @@ function bindEvents() {
   els.discardBtn.addEventListener('click', discardChanges);
   els.ndiRetry.addEventListener('click', retryNdi);
   els.restartServerBtn.addEventListener('click', restartServer);
+  els.autostartSwitch.addEventListener('change', toggleAutostart);
+  els.rebootBtn.addEventListener('click', rebootServer);
 
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-copy-target]');

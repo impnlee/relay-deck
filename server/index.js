@@ -10,6 +10,7 @@ import { ConfigError, effectivePublicHost, loadConfig, saveConfig, validateConfi
 import { MediaMtx, STREAM_KEY } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
+import { canReboot, getAutostartState, rebootHost, setAutostart } from './host.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -366,6 +367,9 @@ async function main() {
 
   let closing = false;
   let restarting = false;
+  let stopping = false;
+  let rebooting = false;
+  let lastRebootInfo = { allowed: false, reason: '' };
   let pollTimer = null;
 
   const server = http.createServer(async (req, res) => {
@@ -418,6 +422,48 @@ async function main() {
         return;
       }
 
+      if (pathname === '/api/stop' && req.method === 'POST') {
+        if (stopping || restarting) throw new HttpError(409, 'impnlee Relay Deck is already stopping.');
+        stopping = true;
+        sendJson(res, 200, { ok: true });
+        setTimeout(() => shutdown('API stop'), 300).unref();
+        return;
+      }
+
+      if (pathname === '/api/autostart' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo });
+        return;
+      }
+
+      if (pathname === '/api/autostart' && req.method === 'POST') {
+        if (closing) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
+        const body = await readJsonBody(req);
+        if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Send enabled: true or false.');
+        const result = await setAutostart({ enabled: body.enabled });
+        if (!result.ok) throw new HttpError(400, result.error);
+        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo });
+        return;
+      }
+
+      if (pathname === '/api/reboot' && req.method === 'POST') {
+        if (rebooting) throw new HttpError(409, 'The server is already rebooting.');
+        lastRebootInfo = await canReboot();
+        if (!lastRebootInfo.allowed) throw new HttpError(403, lastRebootInfo.reason);
+        rebooting = true;
+        console.log('[relay] Reboot requested from the dashboard.');
+        sendJson(res, 202, { ok: true, rebooting: true });
+        // Give the response time to leave before the machine goes down.
+        setTimeout(() => {
+          rebootHost().then((result) => {
+            if (!result.ok) {
+              console.error(`[relay] ${result.error || 'Reboot failed.'}`);
+              rebooting = false;
+            }
+          });
+        }, 800).unref();
+        return;
+      }
+
       if (pathname === '/api/ndi/retry' && req.method === 'POST') {
         outputs.reset('ndi');
         await pollOnce();
@@ -460,6 +506,11 @@ async function main() {
       // The HTTP server was not listening.
     }
     await engine.stop();
+  }
+
+  async function rebootInfo() {
+    lastRebootInfo = await canReboot();
+    return lastRebootInfo;
   }
 
   async function shutdown(signal) {
@@ -507,6 +558,10 @@ async function main() {
 
   await engine.start();
   await pollOnce();
+  await rebootInfo();
+  setInterval(() => {
+    rebootInfo().catch(() => {});
+  }, 30000).unref();
 
   pollTimer = setInterval(() => {
     pollOnce().catch((error) => console.error('[relay] Poll failed:', error.message));

@@ -1128,6 +1128,20 @@ p {
 .field-row.server-port-row {
   grid-template-columns: minmax(0, 1fr);
 }
+.server-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.server-autostart-status {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.server-autostart-status:empty {
+  display: none;
+}
 
 .output-body .copy-field {
   margin-top: 11px;

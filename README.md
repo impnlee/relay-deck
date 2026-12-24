@@ -161,6 +161,43 @@ NDI discovery uses mDNS. On Linux, run `avahi-daemon` so other machines can find
 
 If impnlee Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
 
+## Autostart, restart and reboot
+
+The dashboard **Server** card and the CLI can control the machine. Both need a Linux server with systemd (Ubuntu).
+
+### One-time setup
+
+Run this once on the server to write the systemd service `relay-deck.service` and the small sudo rules (only for `systemctl enable/disable relay-deck.service` and `systemctl reboot`):
+
+```bash
+sudo bash scripts/install-autostart.sh
+```
+
+Run it from the install folder (for example `cd /opt/relay-deck`). It uses the current folder, the user that called `sudo`, and the current `node` path. Start the service once if the server was started by hand: `sudo systemctl start relay-deck.service`.
+
+Without this setup, the dashboard shows the reason, and autostart and reboot are not available.
+
+### Dashboard
+
+- **Start impnlee Relay Deck when the server boots**: the switch turns autostart on or off (`systemctl enable` / `disable relay-deck.service`).
+- **Reboot server**: asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the server is back. If autostart is on, impnlee Relay Deck starts again by itself.
+
+### CLI
+
+Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`):
+
+| Command | What it does |
+| --- | --- |
+| `node cli.js status` | Shows the dashboard address, if the server answers, and the autostart state. |
+| `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. |
+| `node cli.js stop` | Stops impnlee Relay Deck and the engine cleanly. |
+| `node cli.js autostart` | Shows the autostart state. |
+| `node cli.js autostart on` | Turns autostart on. |
+| `node cli.js autostart off` | Turns autostart off. |
+| `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. |
+
+Add `--json` after `status`, `restart`, `stop`, `autostart` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`).
+
 ## Configuration
 
 impnlee Relay Deck stores its settings in `data/config.json`:
@@ -248,6 +285,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 ```
 
 - `server/index.js` runs the HTTP server, API and process coordination.
+- `server/host.js` handles systemd autostart and reboot. `cli.js` is the command line.
 - `server/mediamtx.js` writes the MediaMTX config, starts the engine, and reads its state through the local control API.
 - `server/outputs.js` manages the NDI sender and the FFmpeg audio converter.
 - `server/state.js` builds the dashboard state from the engine, active ingest path and output processes.
