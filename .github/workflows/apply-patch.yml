@@ -4,6 +4,7 @@ on:
     paths: [tmp-patch/trigger3.txt]
 permissions:
   contents: write
+  workflows: write
 jobs:
   apply:
     runs-on: ubuntu-latest
@@ -43,4 +44,5 @@ jobs:
           🤖 Generated with Freebuff
           Co-Authored-By: Freebuff <noreply@freebuff.com>
           MSG
-          git push origin main
+          git push origin main 2>> apply-push.log || { git add -A apply-push.log; git commit -m "Push log (failed)" || true; exit 1; }
+          git rm -q --cached apply-push.log 2>/dev/null || true
