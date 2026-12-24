@@ -11,27 +11,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Apply the patch
+      - name: Decode
         run: |
           node -e "
           const fs=require('fs'),zlib=require('zlib'),crypto=require('crypto');
           const parts=[];
           for (const i of ['00','01','02','03','14','15']) parts.push('tmp-patch/win-'+i+'.b64');
           for (const i of ['04','05','06','07','08','09','10','11','12','13']) for (const j of ['00','01']) parts.push('tmp-patch/w'+i+'-'+j+'.txt');
-          let b64=''; for (const p of parts) b64+=fs.readFileSync(p,'utf8').replace(/\s+/g,'');
-          console.log('b64', b64.length);
-          const buf=zlib.gunzipSync(Buffer.from(b64,'base64'));
-          fs.writeFileSync('/tmp/win.patch', buf);
-          console.log('patch bytes', buf.length, crypto.createHash('sha256').update(buf).digest('hex'));
+          let b64=''; const log=[];
+          for (const p of parts) { const s=fs.readFileSync(p,'utf8'); const c=s.replace(/\\s+/g,''); log.push(p+' raw='+s.length+' clean='+c.length+' bad='+(c.match(/[^A-Za-z0-9+/=]/g)||[]).length); b64+=c; }
+          log.push('b64 '+b64.length);
+          try { const buf=zlib.gunzipSync(Buffer.from(b64,'base64')); fs.writeFileSync('/tmp/win.patch', buf); log.push('patch '+buf.length+' '+crypto.createHash('sha256').update(buf).digest('hex')); }
+          catch(e) { log.push('ERR '+e.message); }
+          fs.writeFileSync('apply-log.txt', log.join('\\n')+'\\n');
           "
-          echo '55d683ead95da6178a58245fe78b2c51fba2ae5a2dbc23b58457447fbb79a8ce  /tmp/win.patch' | sha256sum -c
-          git apply --verbose /tmp/win.patch
-      - name: Commit the files
+      - name: Commit log
         run: |
           git config user.name impnlee
           git config user.email impnlee@users.noreply.github.com
-          git rm -q apply-log.txt || true
-          git add -A
-          git status --short
-          git commit -m 'Add Windows support and Windows autostart, remove Linux-only autostart installer'
+          git add apply-log.txt
+          git commit -m 'Apply log' || true
           git push origin main
