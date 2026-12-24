@@ -31,6 +31,7 @@ const MIME_TYPES = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
@@ -170,7 +171,7 @@ function serveStatic(req, res, pathname) {
   let relativePath = decoded;
   if (decoded === '/') relativePath = '/index.html';
   else if (decoded === '/watch' || decoded === '/watch/') relativePath = '/watch.html';
-  else if (decoded === '/favicon.ico') relativePath = '/favicon.svg';
+  else if (decoded === '/favicon.ico') relativePath = '/favicon.png';
   const filePath = path.resolve(PUBLIC_DIR, `.${relativePath}`);
   if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403);
