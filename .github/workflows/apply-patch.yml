@@ -1,7 +1,7 @@
 name: Apply latency patch
 on:
   push:
-    paths: [tmp-patch/lp.b64]
+    paths: [tmp-patch/trigger.txt]
 permissions:
   contents: write
 jobs:
