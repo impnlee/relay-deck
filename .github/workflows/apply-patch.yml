@@ -1,7 +1,7 @@
 name: Apply patch
 on:
   push:
-    paths: [tmp-patch/p0.txt]
+    paths: [tmp-patch/run.txt]
 permissions:
   contents: write
 jobs:
