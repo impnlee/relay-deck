@@ -556,7 +556,10 @@ function render(state) {
   }
   els.serverNote.textContent = serverNote;
   const rebootInfo = state.reboot || null;
-  els.rebootNotice.hidden = Boolean(rebootInfo && !rebootInfo.allowed);
+  const rebootAvailable = Boolean(rebootInfo && rebootInfo.allowed);
+  const autostartOn = Boolean(autostart && autostart.enabled);
+  // The reboot button stays hidden unless autostart is on, so a reboot always brings the relay back.
+  els.rebootNotice.hidden = !rebootAvailable || !autostartOn;
   els.rebootBtn.disabled = rebootBusy || autostartBusy || restartingServer;
   els.rebootBtn.textContent = rebootBusy ? 'Rebooting…' : 'Reboot server';
   if (rebootInfo && !rebootInfo.allowed && (!autostart || autostart.supported) && rebootInfo.reason && rebootInfo.reason !== serverNote) {
@@ -762,7 +765,11 @@ async function toggleAutostart() {
 
 async function rebootServer() {
   if (rebootBusy) return;
-  const ok = window.confirm('Reboot the server now? The stream stops and the dashboard goes offline until the server is back.');
+  const autostartOn = Boolean(lastState?.autostart?.enabled);
+  const message = autostartOn
+    ? 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.'
+    : 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
+  const ok = window.confirm(message);
   if (!ok) return;
   rebootBusy = true;
   if (lastState) render(lastState);

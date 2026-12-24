@@ -201,7 +201,7 @@ Without this setup, the dashboard shows the reason, and autostart and reboot are
 ### Dashboard
 
 - **Start impnlee Relay Deck when the server boots**: the switch turns autostart on or off (`systemctl enable` / `disable relay-deck.service`).
-- **Reboot server**: asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the server is back. If autostart is on, impnlee Relay Deck starts again by itself.
+- **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the server is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
 
 ### CLI
 
@@ -215,7 +215,7 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 | `node cli.js autostart` | Shows the autostart state. |
 | `node cli.js autostart on` | Turns autostart on. |
 | `node cli.js autostart off` | Turns autostart off. |
-| `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. |
+| `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. It refuses when autostart is off, because the relay would stay off after the reboot. |
 
 Add `--json` after `status`, `restart`, `stop`, `autostart` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`).
 

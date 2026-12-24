@@ -449,6 +449,10 @@ async function main() {
         if (rebooting) throw new HttpError(409, 'The server is already rebooting.');
         lastRebootInfo = await canReboot();
         if (!lastRebootInfo.allowed) throw new HttpError(403, lastRebootInfo.reason);
+        const autostart = await getAutostartState();
+        if (!autostart.enabled) {
+          throw new HttpError(409, 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first.');
+        }
         rebooting = true;
         console.log('[relay] Reboot requested from the dashboard.');
         sendJson(res, 202, { ok: true, rebooting: true });

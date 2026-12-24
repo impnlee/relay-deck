@@ -210,7 +210,12 @@ async function cmdReboot(args, asJson) {
     console.error('This machine does not use systemd, so the reboot command is not available.');
     return 1;
   }
-  const confirmed = args.includes('--yes') || (await ask('Reboot the server now? [y/N] '));
+  const autostart = await getAutostartState();
+  if (!autostart.enabled) {
+    console.error('Autostart is off. A reboot would leave impnlee Relay Deck off. Run "node cli.js autostart on" first.');
+    return 1;
+  }
+  const confirmed = args.includes('--yes') || (await ask('Reboot the server now? Autostart is on, so impnlee Relay Deck starts again by itself. [y/N] '));
   if (!confirmed) {
     if (!args.includes('--yes')) console.error('Reboot cancelled. Add --yes to skip the question.');
     return 1;
