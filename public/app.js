@@ -338,7 +338,7 @@ function render(state) {
   els.engineChip.title = engine.lastError || (engine.version ? `MediaMTX ${engine.version}` : '');
   if (connectionLost) {
     els.engineError.hidden = false;
-    els.engineError.textContent = 'Cannot reach the Relay Deck server. Is it still running?';
+    els.engineError.textContent = 'Cannot reach the impnlee Relay Deck server. Is it still running?';
   } else if (engine.lastError) {
     els.engineError.hidden = false;
     els.engineError.textContent = `MediaMTX: ${engine.lastError}`;
@@ -484,17 +484,17 @@ function render(state) {
   let serverPortNotice = '';
   let showRestartButton = false;
   if (restartingServer) {
-    serverPortNotice = `Restarting Relay Deck. Waiting for port ${state.app.serverPort}...`;
+    serverPortNotice = `Restarting impnlee Relay Deck. Waiting for port ${state.app.serverPort}...`;
   } else if (!serverPortFieldError && targetServerPort !== dashboardPort) {
     showRestartButton = savedPortPending && draftMatchesSavedPort;
     if (state.app.portFromEnv) {
       serverPortNotice = showRestartButton
-        ? `The PORT environment variable sets the active port ${dashboardPort}. Restart Relay Deck to use the saved server port ${state.app.serverPort} and drop the PORT override.`
-        : `The PORT environment variable sets the active port ${dashboardPort}. Apply the change, then restart Relay Deck to use server port ${targetServerPort}.`;
+        ? `The PORT environment variable sets the active port ${dashboardPort}. Restart impnlee Relay Deck to use the saved server port ${state.app.serverPort} and drop the PORT override.`
+        : `The PORT environment variable sets the active port ${dashboardPort}. Apply the change, then restart impnlee Relay Deck to use server port ${targetServerPort}.`;
     } else if (showRestartButton) {
-      serverPortNotice = `Server port ${state.app.serverPort} is saved. Restart Relay Deck to use it. Then open http://${addressHost}:${state.app.serverPort}. This page stays on port ${dashboardPort} until then.`;
+      serverPortNotice = `Server port ${state.app.serverPort} is saved. Restart impnlee Relay Deck to use it. Then open http://${addressHost}:${state.app.serverPort}. This page stays on port ${dashboardPort} until then.`;
     } else {
-      serverPortNotice = `Server port ${targetServerPort} takes effect after you apply it and restart Relay Deck. Then open http://${addressHost}:${targetServerPort}. This page stays on port ${dashboardPort} until then.`;
+      serverPortNotice = `Server port ${targetServerPort} takes effect after you apply it and restart impnlee Relay Deck. Then open http://${addressHost}:${targetServerPort}. This page stays on port ${dashboardPort} until then.`;
     }
   }
   els.serverPortNotice.hidden = !serverPortNotice;
@@ -505,7 +505,7 @@ function render(state) {
   else els.serverPort.removeAttribute('aria-invalid');
   els.restartServerBtn.hidden = !(showRestartButton && !restartingServer);
   els.restartServerBtn.disabled = restartingServer;
-  els.restartServerBtn.textContent = restartingServer ? 'Restarting…' : 'Restart Relay Deck';
+  els.restartServerBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
 
   // Addressing.
   els.addressSummary.textContent = host;
@@ -546,7 +546,7 @@ async function pollState() {
       els.engineChip.dataset.state = 'offline';
       els.engineLabel.textContent = 'Dashboard offline';
       els.engineError.hidden = false;
-      els.engineError.textContent = 'Cannot reach the Relay Deck server. Is it still running?';
+      els.engineError.textContent = 'Cannot reach the impnlee Relay Deck server. Is it still running?';
     }
   } finally {
     pollInFlight = false;
@@ -595,7 +595,7 @@ async function applyChanges() {
       showToast('Settings updated.', 'success');
     }
   } catch {
-    showToast('Cannot reach the Relay Deck server. Check that it is running.', 'error', 5200);
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error', 5200);
   } finally {
     applying = false;
     updateControls();
@@ -641,7 +641,7 @@ async function restartServer() {
     if (!response.ok) {
       restartingServer = false;
       render(lastState);
-      showToast(payload.error || 'Could not restart Relay Deck.', 'error', 5200);
+      showToast(payload.error || 'Could not restart impnlee Relay Deck.', 'error', 5200);
       return;
     }
   } catch {
@@ -658,7 +658,7 @@ async function restartServer() {
   if (ready) {
     window.location.replace(target.toString());
   } else {
-    els.serverPortNoticeText.textContent = `Relay Deck did not answer on port ${target.port}. Open ${target.origin} manually, or check run/relay.log.`;
+    els.serverPortNoticeText.textContent = `impnlee Relay Deck did not answer on port ${target.port}. Open ${target.origin} manually, or check run/relay.log.`;
     showToast(`Could not reach the dashboard on port ${target.port}.`, 'error', 8000);
   }
 }
@@ -675,7 +675,7 @@ async function retryNdi() {
     applyState(payload.state);
     showToast('NDI retry requested.', 'info');
   } catch {
-    showToast('Cannot reach the Relay Deck server. Check that it is running.', 'error');
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
   } finally {
     els.ndiRetry.disabled = false;
   }
