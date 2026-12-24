@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Apply rebrand
         run: |
           set -e
@@ -27,4 +29,4 @@ jobs:
           git rm -r --quiet .rebrand .github/workflows/rebrand.yml
           git add -A
           git commit -m "Rebrand project as impnlee Relay Deck"
-          git push
+          git push origin HEAD:main
