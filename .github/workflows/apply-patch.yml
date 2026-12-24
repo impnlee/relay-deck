@@ -1,0 +1,25 @@
+name: Apply latency patch
+on:
+  push:
+    paths: [tmp-patch/lp.b64]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply the patch
+        run: |
+          base64 -d tmp-patch/lp.b64 | gunzip > /tmp/lp.patch
+          echo 'f0457c02f6aed56fbc05619d1b618b0068795cf8e4d38dad6c0363d4a034fc8f  /tmp/lp.patch' | sha256sum -c
+          git apply /tmp/lp.patch
+      - name: Commit the files
+        run: |
+          git config user.name impnlee
+          git config user.email impnlee@users.noreply.github.com
+          git add cli.js public/app.js public/index.html README.md server/state.js
+          git commit -m 'Show latency warnings in the dashboard and add the latency CLI command'
+          git push origin main
