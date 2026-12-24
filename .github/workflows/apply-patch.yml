@@ -1,0 +1,46 @@
+name: Apply v1.8.1 patch
+on:
+  push:
+    paths: [tmp-patch/trigger9.txt]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Join and apply
+        run: |
+          set +e
+          node -e "
+          const fs=require('fs'),zlib=require('zlib'),crypto=require('crypto');
+          let b64='';
+          for (let i=0;i<4;i++){const n=String(i).padStart(2,'0');b64+=fs.readFileSync('tmp-patch/up9-'+n+'.txt','utf8').replace(/\s+/g,'');}
+          const buf=zlib.gunzipSync(Buffer.from(b64,'base64'));
+          const sha=crypto.createHash('sha256').update(buf).digest('hex');
+          console.log('b64',b64.length,'patch',buf.length,sha);
+          if(sha!=='14dd7f5edd69f33b386a6a9a19995764d2a11c49d7a7ab1cfc3862ae31ae373c'){throw new Error('checksum mismatch');}
+          fs.writeFileSync('/tmp/v181.patch',buf);
+          " > /tmp/join.log 2>&1
+          code=$?
+          if [ $code -eq 0 ]; then git apply --verbose /tmp/v181.patch > /tmp/apply.log 2>&1; code=$?; fi
+          { echo join:; cat /tmp/join.log; echo apply:; cat /tmp/apply.log 2>/dev/null; } > apply-log.txt
+          git config user.name impnlee
+          git config user.email impnlee@users.noreply.github.com
+          if [ $code -ne 0 ]; then
+            git add -A apply-log.txt
+            git commit -m "Apply log (failed)" || true
+            git push origin main || true
+            exit 1
+          fi
+          rm -f apply-log.txt
+          git add -A
+          git commit -F - <<'MSG'
+          Remove old files on update and keep script modes
+
+          🤖 Generated with Freebuff
+          Co-Authored-By: Freebuff <noreply@freebuff.com>
+          MSG
+          git push origin main
