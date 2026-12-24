@@ -28,7 +28,7 @@ function setMessage(heading, body) {
 
 function updateMessage() {
   if (!lastState) {
-    setMessage('Connecting to Relay Deck', 'Waiting for the server to answer.');
+    setMessage('Connecting to impnlee Relay Deck', 'Waiting for the server to answer.');
     return;
   }
 
@@ -36,7 +36,7 @@ function updateMessage() {
   const browser = lastState.outputs.browser;
 
   if (!browser.enabled) {
-    setMessage('Browser output is off', 'Enable Browser output in Relay Deck, then apply the change.');
+    setMessage('Browser output is off', 'Enable Browser output in impnlee Relay Deck, then apply the change.');
     return;
   }
 
@@ -94,7 +94,7 @@ async function poll() {
     if (lastState) {
       updateMessage();
     } else {
-      setMessage('Connecting to Relay Deck', 'Waiting for the server to answer.');
+      setMessage('Connecting to impnlee Relay Deck', 'Waiting for the server to answer.');
     }
   } finally {
     pollInFlight = false;
