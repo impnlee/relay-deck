@@ -1,4 +1,4 @@
-# Relay Deck
+# impnlee Relay Deck
 
 Low-latency RTMP ingest for DJI Fly with three output routes into vMix:
 
@@ -6,7 +6,7 @@ Low-latency RTMP ingest for DJI Fly with three output routes into vMix:
 - **SRT** for stable transport over Wi-Fi or the internet.
 - **Browser** for a page you can load in the vMix Web Browser input.
 
-Relay Deck is a small Node.js server and dashboard. It wraps [MediaMTX](https://mediamtx.org/) for media routing, uses FFmpeg to convert the browser audio to Opus, and uses [ndi-streamer](https://github.com/lowlevelmetal/ndi-streamer) to send NDI.
+impnlee Relay Deck is a small Node.js server and dashboard. It wraps [MediaMTX](https://mediamtx.org/) for media routing, uses FFmpeg to convert the browser audio to Opus, and uses [ndi-streamer](https://github.com/lowlevelmetal/ndi-streamer) to send NDI.
 
 ## Requirements
 
@@ -38,17 +38,17 @@ The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. T
 
 Each GitHub release includes these files:
 
-- `relay-deck-<tag>.zip`: the full project, including the installer.
-- `relay-deck-<tag>.zip.sha256`: the checksum of the zip file.
-- `relay-deck-install.sh`: the installer script.
+- `impnlee-relay-deck-<tag>.zip`: the full project, including the installer.
+- `impnlee-relay-deck-<tag>.zip.sha256`: the checksum of the zip file.
+- `impnlee-relay-deck-install.sh`: the installer script.
 
 The release workflow (`.github/workflows/release.yml`) builds these files when a release is published.
 
 To install from the zip:
 
 ```bash
-unzip relay-deck-v1.0.0.zip
-cd relay-deck-v1.0.0
+unzip impnlee-relay-deck-v1.0.0.zip
+cd impnlee-relay-deck-v1.0.0
 bash scripts/install.sh
 npm start
 ```
@@ -57,13 +57,13 @@ The installer checks Node.js 20 or newer, runs `npm run setup` to download the b
 
 ## Connect DJI Fly
 
-1. Connect the drone controller and the Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
+1. Connect the drone controller and the impnlee Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
 2. In DJI Fly, open `GO FLY` → `...` → `Transmission` → `Live Streaming Platforms` → `RTMP`.
 3. Enter the RTMP address shown in the dashboard. The default is `rtmp://<server-ip>:1935/live`.
 4. Enter the stream key. The default is `drone`.
 5. Start the livestream.
 
-The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. Relay Deck accepts both of these forms:
+The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. impnlee Relay Deck accepts both of these forms:
 
 - With a stream key: `rtmp://<server-ip>:1935/live/drone` (address `rtmp://<server-ip>:1935/live`, key `drone`).
 - Without a stream key: `rtmp://<server-ip>:1935/live` (leave the stream key field blank).
@@ -78,7 +78,7 @@ Use the **Output rack** in the dashboard. Turn outputs on or off, change their s
 
 ### NDI output
 
-1. Install the NDI runtime on the Relay Deck server (see [NDI runtime](#ndi-runtime)).
+1. Install the NDI runtime on the impnlee Relay Deck server (see [NDI runtime](#ndi-runtime)).
 2. Turn on **NDI**, set the source name, and click **Apply changes**.
 3. In vMix, choose **Add Input → NDI / OMT** and select the source.
 
@@ -102,7 +102,7 @@ The sender starts when the NDI output is on and the feed is live. It stops when 
 
 If the feed uses the keyless path, the Stream ID is `read:live`. The dashboard updates the Stream ID and SRT URL automatically.
 
-`Latency (ms)` is the buffer SRT can use to recover lost packets. 120 ms works on a clean LAN. Raise it for Wi-Fi or the internet. Relay Deck applies the same value as the SRT minimum latency, so keep the vMix value equal to or higher than the dashboard value.
+`Latency (ms)` is the buffer SRT can use to recover lost packets. 120 ms works on a clean LAN. Raise it for Wi-Fi or the internet. impnlee Relay Deck applies the same value as the SRT minimum latency, so keep the vMix value equal to or higher than the dashboard value.
 
 The generic SRT URL in the card works with tools such as FFmpeg. It does not include a latency value, so the server minimum applies.
 
@@ -118,13 +118,13 @@ The `/watch` page shows only the video. It has no controls or status card in the
 
 The page uses WebRTC, which keeps the player jitter buffer at zero. Actual delay depends on the network and the frame rate.
 
-DJI Fly sends AAC audio. Browsers do not take AAC in WebRTC, so Relay Deck uses FFmpeg to copy the H.264 video and convert the audio to Opus on a second internal path. This path is ready about two seconds after the feed. If FFmpeg is missing, the browser output still works with video only.
+DJI Fly sends AAC audio. Browsers do not take AAC in WebRTC, so impnlee Relay Deck uses FFmpeg to copy the H.264 video and convert the audio to Opus on a second internal path. This path is ready about two seconds after the feed. If FFmpeg is missing, the browser output still works with video only.
 
 Some browsers block autoplay with sound. If vMix shows the video but no sound, turn on browser interaction in vMix and click the preview once, or use NDI or SRT for audio.
 
 ## Ports
 
-Change the RTMP, WebRTC and SRT ports and the server port in the dashboard. The server port serves the dashboard and the `/watch` page. A server port change needs a Relay Deck restart. Use the **Restart Relay Deck** button in the dashboard notice to do it, or restart Relay Deck yourself. The `PORT` environment variable still works and overrides the saved server port for that start.
+Change the RTMP, WebRTC and SRT ports and the server port in the dashboard. The server port serves the dashboard and the `/watch` page. A server port change needs an impnlee Relay Deck restart. Use the **Restart impnlee Relay Deck** button in the dashboard notice to do it, or restart impnlee Relay Deck yourself. The `PORT` environment variable still works and overrides the saved server port for that start.
 
 | Setting | Default | Protocol | Use | Reachable from LAN? |
 | --- | --- | --- | --- | --- |
@@ -140,12 +140,12 @@ Open the ports you use in the server firewall. Audio converter traffic stays on 
 
 ## NDI runtime
 
-NDI output needs the NDI runtime (`libndi.so`) on the Relay Deck server. The runtime comes with the NDI SDK or NDI Tools. It is not included in this project.
+NDI output needs the NDI runtime (`libndi.so`) on the impnlee Relay Deck server. The runtime comes with the NDI SDK or NDI Tools. It is not included in this project.
 
 Download the NDI SDK for Linux from <https://ndi.video/for-developers/ndi-sdk/download/>. Then do one of these:
 
 - Copy `lib/x86_64-linux-gnu/libndi.so*` from the SDK to `/usr/local/lib` and run `sudo ldconfig`.
-- Point Relay Deck at the library directory:
+- Point impnlee Relay Deck at the library directory:
 
   ```bash
   NDI_RUNTIME_DIR_V6="/path/to/NDI SDK for Linux/lib/x86_64-linux-gnu" npm start
@@ -159,11 +159,11 @@ ldconfig -p | grep -i libndi
 
 NDI discovery uses mDNS. On Linux, run `avahi-daemon` so other machines can find the source. Allow mDNS (UDP 5353) and the NDI TCP ports through the firewall. If discovery is unreliable across subnets, use an NDI Discovery Server.
 
-If Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
+If impnlee Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
 
 ## Configuration
 
-Relay Deck stores its settings in `data/config.json`:
+impnlee Relay Deck stores its settings in `data/config.json`:
 
 ```json
 {
@@ -180,7 +180,7 @@ Relay Deck stores its settings in `data/config.json`:
 
 | Field | Rule |
 | --- | --- |
-| `serverPort` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `ports.webrtc`. Not 8554 or 9997. Takes effect after a Relay Deck restart. |
+| `serverPort` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `ports.webrtc`. Not 8554 or 9997. Takes effect after an impnlee Relay Deck restart. |
 | `publicHost` | Empty for auto-detect, or an IPv4 address, IPv6 address or hostname. No scheme, port or path. |
 | `ports.rtmp` | Whole number from 1024 to 65535. Must differ from `ports.webrtc` and `serverPort`. Not 8554 or 9997. |
 | `ports.webrtc` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `serverPort`. Not 8554 or 9997. |
@@ -192,24 +192,24 @@ Relay Deck stores its settings in `data/config.json`:
 | `outputs.ndi.enabled` | `true` or `false`. |
 | `outputs.ndi.name` | 1 to 48 characters. |
 
-Relay Deck checks each change before it saves it. A new port must be free on the server. A port that is already used by another program fails with an error in the dashboard.
+impnlee Relay Deck checks each change before it saves it. A new port must be free on the server. A port that is already used by another program fails with an error in the dashboard.
 
-Applied changes use hot reload. Relay Deck writes the config file and sends the same values to MediaMTX through its control API, so listeners move without a full restart.
+Applied changes use hot reload. impnlee Relay Deck writes the config file and sends the same values to MediaMTX through its control API, so listeners move without a full restart.
 
 - Changing WebRTC ports, SRT settings, browser output, NDI settings, or the public host keeps the active RTMP ingest connected. Open browser viewers reconnect after WebRTC restarts.
-- Changing the RTMP port moves the RTMP listener without restarting Relay Deck or MediaMTX. MediaMTX closes the current RTMP connection when its listen port changes. If a feed was live, the dashboard shows a warning with the new DJI Fly address. Update DJI Fly and start the stream again.
-- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart Relay Deck** button. The button stops Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on the new port. The restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart Relay Deck yourself. Until the restart, the current port keeps working.
+- Changing the RTMP port moves the RTMP listener without restarting impnlee Relay Deck or MediaMTX. MediaMTX closes the current RTMP connection when its listen port changes. If a feed was live, the dashboard shows a warning with the new DJI Fly address. Update DJI Fly and start the stream again.
+- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart impnlee Relay Deck** button. The button stops impnlee Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on the new port. The restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart impnlee Relay Deck yourself. Until the restart, the current port keeps working.
 - Changing the NDI name restarts the NDI sender.
 
 Old config files without a `ports` object still load. Missing port values use their defaults.
 
-The generated MediaMTX configuration is `run/mediamtx.yml`. Relay Deck overwrites this file. Change `data/config.json` or use the dashboard instead.
+The generated MediaMTX configuration is `run/mediamtx.yml`. impnlee Relay Deck overwrites this file. Change `data/config.json` or use the dashboard instead.
 
 ### Environment variables
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `PORT` | unset | Optional dashboard port. Whole number from 1024 to 65535. Overrides `serverPort` for this start. Must differ from `ports.rtmp` and `ports.webrtc`. If the value is not valid, Relay Deck prints a warning and uses `serverPort`. A restart from the dashboard starts Relay Deck without `PORT`. |
+| `PORT` | unset | Optional dashboard port. Whole number from 1024 to 65535. Overrides `serverPort` for this start. Must differ from `ports.rtmp` and `ports.webrtc`. If the value is not valid, impnlee Relay Deck prints a warning and uses `serverPort`. A restart from the dashboard starts impnlee Relay Deck without `PORT`. |
 | `HOST` | `0.0.0.0` | Dashboard bind address. |
 | `PUBLIC_HOST` | empty | Host used in links when `publicHost` is empty. |
 | `CONFIG_FILE` | `data/config.json` | Alternate config path. |
@@ -268,8 +268,8 @@ Check that the RTMP address uses the server's reachable IP address and the curre
 **The feed stopped after I changed the RTMP port.**
 This is expected. MediaMTX closes the current RTMP connection when the listen port changes. Update DJI Fly with the new RTMP address from the dashboard, then start the stream again. Changes to SRT, WebRTC and NDI settings do not stop the RTMP feed.
 
-**The Restart Relay Deck button did not reopen the dashboard.**
-Read the message on the page. The saved server port must be free when you click the button; if it is busy, Relay Deck refuses the restart and keeps running on the current port. If Relay Deck did stop but the page did not reopen, open the new address shown in the notice, and check `run/relay.log` for the error.
+**The Restart impnlee Relay Deck button did not reopen the dashboard.**
+Read the message on the page. The saved server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the new address shown in the notice, and check `run/relay.log` for the error.
 
 **A port change is rejected.**
 Read the message in the dashboard. Invalid server port values and port collisions show under the server port field and in a toast. Ports must be 1024 to 65535. TCP ports must not collide with each other or the server port. UDP ports must not collide with each other. Ports 8554, 9997 and 5353 are reserved. A new port must also be free on the server.
