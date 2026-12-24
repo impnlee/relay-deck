@@ -22,6 +22,8 @@ jobs:
           git archive --format=zip --prefix="impnlee-relay-deck-${TAG}/" -o "impnlee-relay-deck-${TAG}.zip" HEAD
           sha256sum "impnlee-relay-deck-${TAG}.zip" > "impnlee-relay-deck-${TAG}.zip.sha256"
           cp scripts/install.sh impnlee-relay-deck-install.sh
+          cp "impnlee-relay-deck-${TAG}.zip" impnlee-relay-deck-windows.zip
+          cp scripts/windows-setup.cmd impnlee-relay-deck-windows-setup.cmd
 
       - name: Attach files to the release
         env:
@@ -32,4 +34,6 @@ jobs:
             "impnlee-relay-deck-${TAG}.zip" \
             "impnlee-relay-deck-${TAG}.zip.sha256" \
             "impnlee-relay-deck-install.sh" \
+            "impnlee-relay-deck-windows.zip" \
+            "impnlee-relay-deck-windows-setup.cmd" \
             --clobber
