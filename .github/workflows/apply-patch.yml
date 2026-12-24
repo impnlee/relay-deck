@@ -1,0 +1,25 @@
+name: Apply reboot guard patch
+on:
+  push:
+    paths: [tmp-patch/guard.b64]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply the patch
+        run: |
+          base64 -d tmp-patch/guard.b64 | gunzip > /tmp/guard.patch
+          echo '582e4dd8bb03a23bec02ae0cc87cc2108af3606a6bcd7059e9f492a05efed2f0  /tmp/guard.patch' | sha256sum -c
+          git apply /tmp/guard.patch
+      - name: Commit the files
+        run: |
+          git config user.name impnlee
+          git config user.email impnlee@users.noreply.github.com
+          git add README.md cli.js public/app.js public/index.html server/index.js
+          git commit -m 'Guard reboot behind autostart and update the confirm text and README'
+          git push origin main
