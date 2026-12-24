@@ -459,6 +459,11 @@
               </div>
               <p class="hint">Leave blank to use the detected LAN address. Set a LAN IP, public IP or DNS name that both the drone controller and the vMix computer can reach.</p>
               <p class="hint">Detected on this machine: <code id="detected-host">…</code>. Dashboard port <span id="address-dash-port">5555</span>, RTMP <span id="address-rtmp-port">1935</span>/TCP, SRT <span id="address-srt-port">8890</span>/UDP, WebRTC <span id="address-webrtc-port">8889</span>/TCP and <span id="address-ice-port">8189</span>/UDP.</p>
+              <div class="notice-actions network-actions">
+                <button type="button" class="btn btn-small" id="check-ip-btn">Check IP now</button>
+                <span class="hint" id="network-status" role="status" aria-live="polite"></span>
+              </div>
+              <p class="hint">The server checks the machine IP every 2 seconds. When the network changes, the links in this dashboard update by themselves. If the public host override is the machine IP, it moves to the new IP too. A hostname or another fixed IP stays the same.</p>
             </div>
           </details>
         </form>

@@ -186,6 +186,13 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
       hostname: hostInfo.hostname,
       platform: process.platform,
     },
+    network: {
+      detectedHost: hostInfo.detectedHost,
+      previousDetectedHost: hostInfo.previousDetectedHost || null,
+      lastCheckedAt: hostInfo.lastCheckedAt || now,
+      lastChangedAt: hostInfo.lastChangedAt || 0,
+      followsDetected: Boolean(config.publicHost && config.publicHost === hostInfo.detectedHost),
+    },
     engine: {
       running: engine.running,
       online: engine.online,

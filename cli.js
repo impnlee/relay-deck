@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from './server/config.js';
+import { effectivePublicHost, loadConfig } from './server/config.js';
 import { canReboot, clearWindowsStartupShortcut, getAutostartState, installHint, rebootHost, setAutostart } from './server/host.js';
+import { detectLanHost } from './server/network.js';
 import { getServiceState, installService, serviceControl, uninstallService } from './server/service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -17,6 +18,7 @@ Usage: node cli.js <command> [options]
 
 Commands:
   status              Show the dashboard address and server state.
+  ip                  Check the LAN IP address and show the host that the links use.
   restart             Restart impnlee Relay Deck (keeps the saved server port).
   stop                Stop impnlee Relay Deck.
   latency             Check the settings that add delay to the streams.
@@ -30,7 +32,7 @@ Commands:
   help                Show this help.
 
 Options:
-  --json              Print machine-readable JSON (status, autostart, service, reboot).
+  --json              Print machine-readable JSON (status, ip, autostart, service, reboot).
   --yes               Do not ask before reboot.
 `;
 
@@ -158,6 +160,48 @@ async function cmdStatus(asJson) {
   printAutostart(autostart);
   if (service.supported) printService(service);
   if (!reboot.allowed) console.log(`Reboot: ${reboot.reason}`);
+  return 0;
+}
+
+async function cmdIp(asJson) {
+  const port = configPort();
+  let network = null;
+  try {
+    const result = await api('GET', '/api/network', port);
+    if (result.ok) network = result.body;
+  } catch {
+    // The server is not running. Check the address here.
+  }
+  if (!network) {
+    const config = loadConfig(CONFIG_FILE, {});
+    const detectedHost = detectLanHost();
+    const publicHost = effectivePublicHost(config);
+    network = {
+      ok: true,
+      changed: false,
+      detectedHost,
+      previousDetectedHost: null,
+      publicHost: config.publicHost || '',
+      displayHost: publicHost || detectedHost,
+      lastCheckedAt: Date.now(),
+      lastChangedAt: 0,
+      autoFollow: Boolean(config.publicHost && config.publicHost === detectedHost),
+      checkedLocally: true,
+    };
+  }
+  if (asJson) {
+    console.log(JSON.stringify(network, null, 2));
+    return 0;
+  }
+  console.log(`Machine IP: ${network.detectedHost}`);
+  if (network.publicHost) {
+    const follows = network.publicHost === network.detectedHost ? ' (follows the machine IP)' : '';
+    console.log(`Public host: ${network.publicHost}${follows}`);
+  }
+  console.log(`Links use: ${network.displayHost}`);
+  if (network.changed) console.log(`The address changed from ${network.previousDetectedHost} to ${network.detectedHost}.`);
+  if (network.checkedLocally) console.log('The server is not reachable, so this check ran on this machine only.');
+  console.log('The server checks the machine IP every 2 seconds and updates the links when it changes.');
   return 0;
 }
 
@@ -342,6 +386,8 @@ async function main() {
     return 0;
   }
   if (command === 'status') return cmdStatus(asJson);
+  if (command === 'ip') return cmdIp(asJson);
+
   if (command === 'latency') return cmdLatency(asJson);
   if (command === 'restart') return cmdRestart(asJson);
   if (command === 'stop') return cmdStop(asJson);

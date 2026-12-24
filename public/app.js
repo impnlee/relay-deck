@@ -105,6 +105,8 @@ const els = {
   publicHost: $('public-host'),
   addressSummary: $('address-summary'),
   detectedHost: $('detected-host'),
+  checkIpBtn: $('check-ip-btn'),
+  networkStatus: $('network-status'),
   addressDashPort: $('address-dash-port'),
   addressRtmpPort: $('address-rtmp-port'),
   addressSrtPort: $('address-srt-port'),
@@ -132,6 +134,8 @@ let previewStatus = 'idle';
 let pollInFlight = false;
 let pollCount = 0;
 let toastTimer = null;
+let lastDetectedHost = null;
+let suppressHostToast = false;
 
 const preview = new WhepPlayer(els.previewVideo, {
   muted: true,
@@ -622,6 +626,17 @@ function render(state) {
   // Addressing.
   els.addressSummary.textContent = host;
   els.detectedHost.textContent = state.app.detectedHost;
+  if (els.networkStatus) {
+    const network = state.network || {};
+    const checkedAt = new Date(network.lastCheckedAt || state.now || Date.now());
+    let text = `Checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    if (network.followsDetected) text += ' · public host follows the machine IP';
+    if (network.lastChangedAt) {
+      const changedAt = new Date(network.lastChangedAt);
+      text += ` · last change ${changedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    els.networkStatus.textContent = text;
+  }
   els.addressDashPort.textContent = String(dashboardPort);
   els.addressRtmpPort.textContent = rtmpPort;
   els.addressSrtPort.textContent = srtPortPreview;
@@ -646,6 +661,17 @@ async function refreshServerControls() {
 function applyState(state) {
   const signature = JSON.stringify(state.config);
   const savedChanged = signature !== savedSignature;
+
+  const detected = state.app?.detectedHost || '';
+  if (!suppressHostToast && lastDetectedHost !== null && detected && detected !== lastDetectedHost) {
+    const follows = Boolean(state.config?.publicHost && state.config.publicHost === detected);
+    showToast(
+      `Network address changed. Links now use ${state.app.displayHost}.${follows ? ' The public host moved with it.' : ''}`,
+      'info',
+      7000,
+    );
+  }
+  if (detected) lastDetectedHost = detected;
 
   lastState = state;
   savedConfig = state.config;
@@ -677,6 +703,34 @@ async function pollState() {
     }
   } finally {
     pollInFlight = false;
+  }
+}
+
+async function checkIp() {
+  if (!els.checkIpBtn || els.checkIpBtn.disabled) return;
+  els.checkIpBtn.disabled = true;
+  try {
+    const response = await fetch('/api/network', { cache: 'no-store' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(payload.error || 'Could not check the network address.', 'error');
+      return;
+    }
+    if (payload.state) {
+      suppressHostToast = true;
+      try {
+        applyState(payload.state);
+      } finally {
+        suppressHostToast = false;
+      }
+    }
+    const changed = Boolean(payload.changed);
+    if (changed) showToast(`Network address changed. Links now use ${payload.displayHost}.`, 'success', 6000);
+    else showToast(`Network address is ${payload.displayHost}.`, 'info');
+  } catch {
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
+  } finally {
+    els.checkIpBtn.disabled = false;
   }
 }
 
@@ -976,6 +1030,7 @@ function bindEvents() {
   els.applyBtn.addEventListener('click', applyChanges);
   els.discardBtn.addEventListener('click', discardChanges);
   els.ndiRetry.addEventListener('click', retryNdi);
+  els.checkIpBtn?.addEventListener('click', checkIp);
   els.restartServerBtn.addEventListener('click', restartServer);
   if (els.restartAppBtn) els.restartAppBtn.addEventListener('click', restartServer);
   els.autostartSwitch.addEventListener('change', toggleAutostart);

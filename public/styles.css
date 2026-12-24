@@ -1389,6 +1389,12 @@ p {
 .address-body .hint + .hint {
   margin-top: 6px;
 }
+.network-actions {
+  margin-top: 8px;
+}
+.network-actions .hint {
+  margin-top: 6px;
+}
 
 /* Footer and toast */
 

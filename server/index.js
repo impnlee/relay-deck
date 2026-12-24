@@ -11,6 +11,7 @@ import { MediaMtx, STREAM_KEY } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
 import { canReboot, getAutostartState, rebootHost, setAutostart } from './host.js';
+import { checkNetwork, detectLanHost } from './network.js';
 import { cleanupServiceChildren, getServiceState, isWindowsServiceMode, restartServiceFromInside } from './service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -46,26 +47,6 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
-}
-
-function detectLanHost() {
-  const candidates = [];
-  for (const [name, addresses] of Object.entries(os.networkInterfaces())) {
-    for (const address of addresses || []) {
-      if (address.family !== 'IPv4' || address.internal) continue;
-      let score = 0;
-      // Windows adapter names are words such as "Ethernet" and "Wi-Fi".
-      if (/^(docker|br-|veth|vethernet|virbr|vmnet|vbox|virtualbox|vmware|hyper-v|wsl|tun|tap|zt|tailscale|isatap|teredo|loopback)/i.test(name)) score += 100;
-      if (/^(eth|enp|ens|eno|en0|wlan|wlp|wl|ethernet|wi-?fi|wireless|local area connection)/i.test(name)) score -= 5;
-      if (/^192\.168\./.test(address.address)) score += 1;
-      else if (/^10\./.test(address.address)) score += 2;
-      else if (/^172\.(1[6-9]|2\d|3[01])\./.test(address.address)) score += 3;
-      else score += 4;
-      candidates.push({ address: address.address, score });
-    }
-  }
-  candidates.sort((a, b) => a.score - b.score);
-  return candidates[0]?.address || '127.0.0.1';
 }
 
 function isUdpPortFree(port) {
@@ -221,6 +202,9 @@ async function main() {
   const hostInfo = {
     hostname: os.hostname(),
     detectedHost: detectLanHost(),
+    previousDetectedHost: null,
+    lastCheckedAt: Date.now(),
+    lastChangedAt: 0,
   };
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -290,7 +274,22 @@ async function main() {
     return pollOnce();
   }
 
+  function networkInfo() {
+    const publicHost = effectivePublicHost(config);
+    return {
+      hostname: hostInfo.hostname,
+      detectedHost: hostInfo.detectedHost,
+      previousDetectedHost: hostInfo.previousDetectedHost || null,
+      lastCheckedAt: hostInfo.lastCheckedAt,
+      lastChangedAt: hostInfo.lastChangedAt || 0,
+      publicHost: config.publicHost || '',
+      displayHost: publicHost || hostInfo.detectedHost,
+      autoFollow: Boolean(config.publicHost && config.publicHost === hostInfo.detectedHost),
+    };
+  }
+
   let applyChain = Promise.resolve();
+  let networkCheckChain = Promise.resolve();
 
   // Applies run one at a time so the config file and the engine patch always
   // move in the same order, even when two requests arrive together.
@@ -298,6 +297,34 @@ async function main() {
     const run = applyChain.then(() => applyConfigNow(rawConfig));
     applyChain = run.catch(() => {});
     return run;
+  }
+
+  // One network check. A changed address moves the links at once. When the saved
+  // public host was the old machine IP, it follows the new IP and is saved.
+  function runNetworkCheckNow() {
+    const result = checkNetwork(hostInfo, config, Date.now());
+    if (!result.changed) return Promise.resolve({ ...networkInfo(), changed: false });
+    const from = result.previousDetectedHost;
+    const to = result.detectedHost;
+    console.log(`[relay] Network address changed: ${from} -> ${to}`);
+    const run = applyChain.then(async () => {
+      if (result.followDetected && config.publicHost === from) {
+        await applyConfigNow({ ...config, publicHost: to });
+        console.log(`[relay] Public host now follows the machine address: ${to}`);
+      } else {
+        // Rewrite the engine config and patch it so WebRTC candidates use the new address.
+        await engine.applyConfig(config);
+        await engine.waitForConfig(config, 3000);
+        await pollFresh();
+      }
+    });
+    applyChain = run.catch(() => {});
+    return run.then(() => ({ ...networkInfo(), changed: true, previousDetectedHost: from }));
+  }
+
+  function runNetworkCheck() {
+    networkCheckChain = networkCheckChain.then(runNetworkCheckNow, runNetworkCheckNow);
+    return networkCheckChain;
   }
 
   async function applyConfigNow(rawConfig) {
@@ -373,6 +400,7 @@ async function main() {
   let rebooting = false;
   let lastRebootInfo = { allowed: false, reason: '' };
   let pollTimer = null;
+  let networkTimer = null;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -382,6 +410,12 @@ async function main() {
       if (pathname === '/api/state' && req.method === 'GET') {
         if (!lastSnapshot) await pollOnce();
         sendJson(res, 200, lastSnapshot);
+        return;
+      }
+
+      if (pathname === '/api/network' && req.method === 'GET') {
+        const result = await runNetworkCheck();
+        sendJson(res, 200, { ok: true, ...result, state: lastSnapshot });
         return;
       }
 
@@ -507,6 +541,8 @@ async function main() {
   async function stopCore() {
     clearInterval(pollTimer);
     pollTimer = null;
+    clearInterval(networkTimer);
+    networkTimer = null;
     outputs.stopAll();
     try {
       server.closeAllConnections?.();
@@ -591,6 +627,11 @@ async function main() {
   pollTimer = setInterval(() => {
     pollOnce().catch((error) => console.error('[relay] Poll failed:', error.message));
   }, 250);
+
+  // Checks the machine IP every 2 seconds so a network change updates the links by itself.
+  networkTimer = setInterval(() => {
+    runNetworkCheck().catch((error) => console.error('[relay] Network check failed:', error.message));
+  }, 2000).unref();
 
   server.on('error', async (error) => {
     console.error(`[relay] HTTP server error: ${error.message}`);

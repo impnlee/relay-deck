@@ -113,6 +113,8 @@ The dashboard follows whichever path becomes live. The SRT stream ID and NDI inp
 
 If the controller and vMix must reach the server through another address, open **Addressing** in the dashboard and set **Public host override**. You can also set the `PUBLIC_HOST` environment variable.
 
+impnlee Relay Deck checks the machine IP address every 2 seconds. When the network changes (a Wi-Fi switch, a new DHCP address, or a cable change), the dashboard updates the RTMP, SRT, watch and vMix links without a restart. If **Public host override** is set to the old machine IP, it moves to the new IP and is saved. A hostname or another fixed IP stays the same. Click **Check IP now** in **Addressing** or run `node cli.js ip` to check at once.
+
 ## Use the outputs in vMix
 
 Use the **Output rack** in the dashboard. Turn outputs on or off, change their settings, and click **Apply changes**. Changes to outputs, WebRTC ports, SRT, and the public host keep the active RTMP ingest connected. A change to the RTMP port moves the DJI Fly address and closes the current DJI Fly connection. See [Configuration](#configuration).
@@ -297,6 +299,7 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 | --- | --- |
 | `node cli.js status` | Shows the dashboard address, if the server answers, the autostart state and the Windows service state. |
 | `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. It works with or without a port change. In the Windows service, it restarts the service. |
+| `node cli.js ip` | Shows the machine LAN IP and the host that the links use. It checks the running server; without a running server it checks this machine only. Add `--json` for machine-readable output. |
 | `node cli.js stop` | Stops impnlee Relay Deck and the engine cleanly. |
 | `node cli.js autostart` | Shows the autostart state. |
 | `node cli.js autostart on` | Turns autostart on (Startup shortcut, or systemd on Linux). |
@@ -307,7 +310,7 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 | `node cli.js service start\|stop\|restart` | Controls the Windows service. |
 | `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. It refuses when autostart is off, because the relay would stay off after the reboot. |
 
-Add `--json` after `status`, `restart`, `stop`, `autostart`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
+Add `--json` after `status`, `ip`, `restart`, `stop`, `autostart`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
 
 ## Configuration
 
@@ -329,7 +332,7 @@ impnlee Relay Deck stores its settings in `data/config.json`:
 | Field | Rule |
 | --- | --- |
 | `serverPort` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `ports.webrtc`. Not 8554 or 9997. Takes effect after an impnlee Relay Deck restart. |
-| `publicHost` | Empty for auto-detect, or an IPv4 address, IPv6 address or hostname. No scheme, port or path. |
+| `publicHost` | Empty for auto-detect, or an IPv4 address, IPv6 address or hostname. No scheme, port or path. A value that matches the machine IP follows the machine IP when the network address changes. |
 | `ports.rtmp` | Whole number from 1024 to 65535. Must differ from `ports.webrtc` and `serverPort`. Not 8554 or 9997. |
 | `ports.webrtc` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `serverPort`. Not 8554 or 9997. |
 | `ports.webrtcIceUdp` | Whole number from 1024 to 65535. Must differ from the SRT port. Not 5353. |
