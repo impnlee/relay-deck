@@ -209,7 +209,7 @@ function serveStatic(req, res, pathname) {
 
 async function main() {
   if (!fs.existsSync(ENGINE_BIN)) {
-    console.error('Relay Deck cannot start: the MediaMTX engine is missing.');
+    console.error('impnlee Relay Deck cannot start: the MediaMTX engine is missing.');
     console.error('Run "npm run setup" first to download MediaMTX, FFmpeg and the NDI sender.');
     process.exit(1);
   }
@@ -344,8 +344,8 @@ async function main() {
     if (serverPortNeedsRestart) {
       warnings.push(
         PORT_FROM_ENV
-          ? `Server port saved as ${next.serverPort}. The PORT environment variable keeps the dashboard on ${DASHBOARD_PORT}. Remove PORT and restart Relay Deck to use it.`
-          : `Server port changed to ${next.serverPort}. Restart Relay Deck to use it.`,
+          ? `Server port saved as ${next.serverPort}. The PORT environment variable keeps the dashboard on ${DASHBOARD_PORT}. Remove PORT and restart impnlee Relay Deck to use it.`
+          : `Server port changed to ${next.serverPort}. Restart impnlee Relay Deck to use it.`,
       );
     }
     if (rtmpPortChanged && previousInput.live && (!lastSnapshot?.input.live || lastSnapshot.input.readyAt !== previousInput.readyAt)) {
@@ -379,7 +379,7 @@ async function main() {
       }
 
       if (pathname === '/api/config' && req.method === 'PUT') {
-        if (restarting) throw new HttpError(409, 'Relay Deck is restarting.');
+        if (restarting) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
         const body = await readJsonBody(req);
         const result = await applyConfig(body);
         sendJson(res, 200, result);
@@ -387,9 +387,9 @@ async function main() {
       }
 
       if (pathname === '/api/restart' && req.method === 'POST') {
-        if (restarting) throw new HttpError(409, 'Relay Deck is already restarting.');
+        if (restarting) throw new HttpError(409, 'impnlee Relay Deck is already restarting.');
         const run = applyChain.then(async () => {
-          if (restarting) throw new HttpError(409, 'Relay Deck is already restarting.');
+          if (restarting) throw new HttpError(409, 'impnlee Relay Deck is already restarting.');
           if (config.serverPort === DASHBOARD_PORT) {
             throw new ConfigError('The server port is already active. No restart is needed.');
           }
@@ -491,7 +491,7 @@ async function main() {
       });
       child.unref();
     } catch (error) {
-      console.error(`[relay] Could not start the new Relay Deck process: ${error.message}`);
+      console.error(`[relay] Could not start the new impnlee Relay Deck process: ${error.message}`);
       if (logFd !== null) fs.closeSync(logFd);
       process.exit(1);
     }
@@ -521,7 +521,7 @@ async function main() {
 
   server.listen(DASHBOARD_PORT, DASHBOARD_HOST, () => {
     const host = effectivePublicHost(config) || hostInfo.detectedHost;
-    console.log(`Relay Deck ${APP_VERSION} is running.`);
+    console.log(`impnlee Relay Deck ${APP_VERSION} is running.`);
     console.log(`Dashboard: http://${DASHBOARD_HOST === '0.0.0.0' ? '127.0.0.1' : DASHBOARD_HOST}:${DASHBOARD_PORT}`);
     console.log(`DJI Fly RTMP address: rtmp://${host}:${config.ports.rtmp}/live`);
     console.log(`DJI Fly stream key:   ${STREAM_KEY}`);
