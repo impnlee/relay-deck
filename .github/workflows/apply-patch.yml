@@ -1,7 +1,7 @@
 name: Apply reboot guard patch
 on:
   push:
-    paths: [tmp-patch/guard.b64]
+    paths: [tmp-patch/trigger.txt]
 permissions:
   contents: write
 jobs:
