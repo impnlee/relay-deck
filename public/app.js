@@ -66,6 +66,8 @@ const els = {
   srtStatusDetail: $('srt-status-detail'),
   srtPort: $('srt-port'),
   srtLatency: $('srt-latency'),
+  latencyNotice: $('latency-notice'),
+  latencyNoticeText: $('latency-notice-text'),
   srtUrl: $('srt-url'),
   srtVmixHost: $('srt-vmix-host'),
   srtVmixPort: $('srt-vmix-port'),
@@ -392,6 +394,12 @@ function render(state) {
   els.srtVmixHost.textContent = host;
   els.srtVmixPort.textContent = srtPortPreview;
   els.srtVmixLatency.textContent = latencyRaw || '…';
+
+  // Latency safeguard: show the warnings from the server.
+  const latency = state.latency || { warnings: [] };
+  const latencyText = latency.warnings.map((item) => item.text).join(' ');
+  els.latencyNotice.hidden = !latencyText;
+  els.latencyNoticeText.textContent = latencyText;
   els.srtVmixStreamid.textContent = srt.streamId;
 
   els.browserUrl.textContent = `http://${addressHost}:${dashboardPort}/watch`;

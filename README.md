@@ -161,6 +161,23 @@ NDI discovery uses mDNS. On Linux, run `avahi-daemon` so other machines can find
 
 If impnlee Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
 
+## Latency check
+
+impnlee Relay Deck is built for low delay: no HLS, no recording, no video transcoding. RTMP, WebRTC and NDI pass the H.264 video through. To keep it low, a latency check runs in the server state and warns in the SRT card when a setting adds delay:
+
+- SRT latency above 120 ms. 120 ms suits a clean LAN; every SRT output waits at least this long. Above 300 ms the notice adds a second warning.
+- WebRTC not listening while a feed is live. Browser preview and WebRTC output wait on port `ports.webrtc`.
+- FFmpeg audio conversion not running while a feed is live. Then browser audio is off, and NDI or SRT is the low-latency audio path.
+
+The WebRTC player keeps a zero jitter buffer. For the lowest delay, use NDI or WebRTC on the local network, and keep SRT latency at 120 ms.
+
+Check it from the terminal:
+
+```bash
+node cli.js latency
+node cli.js latency --json
+```
+
 ## Autostart, restart and reboot
 
 The dashboard **Server** card and the CLI can control the machine. Both need a Linux server with systemd (Ubuntu).

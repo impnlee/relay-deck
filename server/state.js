@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { latencyReport } from './latency.js';
 import { BROWSER_PATH, INGEST_BASE_PATH, STREAM_KEY } from './mediamtx.js';
 
 export function urlHost(host) {
@@ -164,8 +165,16 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
     note: 'NDI shows the machine name before the source name.',
   };
 
+  // Latency safeguard: warn about settings and states that add delay.
+  const latencyWarnings = latencyReport({ config, input, browser });
+
   return {
     now,
+    latency: {
+      warnings: latencyWarnings,
+      srtLatencyMs: srtConfig.latencyMs,
+      recommendationMs: 120,
+    },
     app: {
       version: appVersion,
       dashboardPort,

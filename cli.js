@@ -18,6 +18,7 @@ Commands:
   status              Show the dashboard address and server state.
   restart             Restart impnlee Relay Deck on the saved server port.
   stop                Stop impnlee Relay Deck.
+  latency             Check the settings that add delay to the streams.
   autostart           Show if impnlee Relay Deck starts at boot.
   autostart on|off    Turn autostart at boot on or off.
   reboot              Reboot the server (asks for a password if needed).
@@ -66,6 +67,33 @@ function printAutostart(state) {
   if (state.needsSetup) {
     console.log('Setup needed: run "bash scripts/install-autostart.sh" once on the server.');
   }
+}
+
+async function cmdLatency(asJson) {
+  const port = configPort();
+  let state;
+  try {
+    const result = await api('GET', '/api/state', port);
+    if (!result.ok) {
+      console.error(result.body.error || `Could not read state (HTTP ${result.status}).`);
+      return 1;
+    }
+    state = result.body;
+  } catch {
+    console.error(`Cannot reach impnlee Relay Deck on port ${port}. Is it running?`);
+    return 1;
+  }
+  const latency = state.latency || { warnings: [] };
+  if (asJson) {
+    console.log(JSON.stringify(latency, null, 2));
+    return 0;
+  }
+  if (latency.warnings.length === 0) {
+    console.log('Low-latency settings are active. No delay warnings.');
+    return 0;
+  }
+  for (const item of latency.warnings) console.log(`- ${item.text}`);
+  return 0;
 }
 
 async function cmdStatus(asJson) {
@@ -207,6 +235,7 @@ async function main() {
     return 0;
   }
   if (command === 'status') return cmdStatus(asJson);
+  if (command === 'latency') return cmdLatency(asJson);
   if (command === 'restart') return cmdRestart(asJson);
   if (command === 'stop') return cmdStop(asJson);
   if (command === 'autostart') return cmdAutostart(args[1], asJson);
