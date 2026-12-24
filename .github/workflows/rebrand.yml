@@ -1,0 +1,30 @@
+name: Rebrand to impnlee Relay Deck
+
+on:
+  push:
+    paths:
+      - .rebrand/trigger
+
+permissions:
+  contents: write
+
+jobs:
+  rebrand:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply rebrand
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in $(git grep -l "Relay Deck" || true); do
+            sed -i 's/Relay Deck/impnlee Relay Deck/g' "$f"
+          done
+          sed -i 's/"name": "relay-deck"/"name": "impnlee-relay-deck"/' package.json
+          sed -i 's/relay-deck-${TAG}/impnlee-relay-deck-${TAG}/g; s/relay-deck-install\.sh/impnlee-relay-deck-install.sh/g' .github/workflows/release.yml
+          sed -i 's/relay-deck-<tag>/impnlee-relay-deck-<tag>/g; s/relay-deck-v1\.0\.0/impnlee-relay-deck-v1.0.0/g; s/relay-deck-install\.sh/impnlee-relay-deck-install.sh/g' README.md
+          git rm -r --quiet .rebrand .github/workflows/rebrand.yml
+          git add -A
+          git commit -m "Rebrand project as impnlee Relay Deck"
+          git push
