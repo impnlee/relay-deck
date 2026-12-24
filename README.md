@@ -161,6 +161,10 @@ NDI discovery uses mDNS. On Linux, run `avahi-daemon` so other machines can find
 
 If impnlee Relay Deck cannot find the runtime, the NDI card shows **NDI runtime was not found**. Install the runtime, then click **Retry NDI**.
 
+## Dark mode
+
+The dashboard has a dark theme. Click the **Dark** / **Light** button in the top bar to change it. The browser saves the choice. On the first visit, the dashboard follows the operating system theme. The `/watch` page is always dark.
+
 ## Latency check
 
 impnlee Relay Deck is built for low delay: no HLS, no recording, no video transcoding. RTMP, WebRTC and NDI pass the H.264 video through. To keep it low, a latency check runs in the server state and warns in the SRT card when a setting adds delay:

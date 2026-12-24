@@ -3,8 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#E8E3D5">
+  <script>
+    // Apply the saved theme before the first paint to avoid a light flash.
+    try {
+      var saved = localStorage.getItem('relay-theme');
+      var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (dark) document.documentElement.dataset.theme = 'dark';
+    } catch (e) {}
+  </script>
   <title>impnlee Relay Deck · Drone link router</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="icon" type="image/webp" sizes="180x180" href="/apple-touch-icon.webp">
@@ -34,6 +42,11 @@
           <span id="clock-utc">--:--:--</span>
           <span class="clock-zone">UTC</span>
         </div>
+        <button type="button" class="theme-btn" id="theme-btn" aria-label="Switch to dark theme" title="Switch to dark theme">
+          <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+          <svg id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <span id="theme-label">Dark</span>
+        </button>
       </div>
     </header>
 

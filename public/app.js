@@ -106,6 +106,10 @@ const els = {
   addressWebrtcPort: $('address-webrtc-port'),
   addressIcePort: $('address-ice-port'),
   engineError: $('engine-error'),
+  themeBtn: $('theme-btn'),
+  themeLabel: $('theme-label'),
+  iconMoon: $('icon-moon'),
+  iconSun: $('icon-sun'),
   toast: $('toast'),
 };
 
@@ -853,6 +857,33 @@ function updateFullscreenLabel() {
   els.fullscreenBtn.title = label;
 }
 
+function isDarkTheme() {
+  return document.documentElement.dataset.theme === 'dark';
+}
+
+function applyThemeIcon() {
+  const dark = isDarkTheme();
+  els.iconMoon.hidden = dark;
+  els.iconSun.hidden = !dark;
+  els.themeLabel.textContent = dark ? 'Light' : 'Dark';
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  els.themeBtn.setAttribute('aria-label', label);
+  els.themeBtn.title = label;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0C1418' : '#E8E3D5');
+}
+
+function toggleTheme() {
+  const dark = !isDarkTheme();
+  if (dark) document.documentElement.dataset.theme = 'dark';
+  else document.documentElement.dataset.theme = 'light';
+  try {
+    localStorage.setItem('relay-theme', dark ? 'dark' : 'light');
+  } catch {
+    // The browser does not allow local storage.
+  }
+  applyThemeIcon();
+}
+
 function bindEvents() {
   const onFormChange = () => {
     if (applying) return;
@@ -873,6 +904,7 @@ function bindEvents() {
   els.restartServerBtn.addEventListener('click', restartServer);
   els.autostartSwitch.addEventListener('change', toggleAutostart);
   els.rebootBtn.addEventListener('click', rebootServer);
+  els.themeBtn.addEventListener('click', toggleTheme);
 
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-copy-target]');
@@ -903,6 +935,7 @@ function bindEvents() {
 
 async function init() {
   fillForm(DEFAULT_CONFIG);
+  applyThemeIcon();
   bindEvents();
   updateControls();
   formatClock();
