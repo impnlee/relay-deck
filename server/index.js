@@ -12,6 +12,7 @@ import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
 import { canReboot, getAutostartState, rebootHost, setAutostart } from './host.js';
 import { checkNetwork, detectLanHost } from './network.js';
+import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './update.js';
 import { cleanupServiceChildren, getServiceState, isWindowsServiceMode, restartServiceFromInside } from './service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -237,6 +238,28 @@ async function main() {
   let lastSnapshot = null;
   let pollPromise = null;
 
+  const updateState = {
+    status: 'idle',
+    currentVersion: APP_VERSION,
+    latestVersion: null,
+    releaseTag: null,
+    releaseName: '',
+    releaseUrl: null,
+    notes: '',
+    publishedAt: null,
+    checkedAt: 0,
+    error: null,
+    autoUpdate: Boolean(config.autoUpdate),
+    installing: false,
+    auto: false,
+    release: null,
+  };
+
+  function updateInfo() {
+    const { release, ...info } = updateState;
+    return { ...info };
+  }
+
   function pollOnce() {
     if (pollPromise) return pollPromise;
     pollPromise = (async () => {
@@ -262,6 +285,7 @@ async function main() {
         appVersion: APP_VERSION,
         now,
       });
+      lastSnapshot.update = updateInfo();
     })().finally(() => {
       pollPromise = null;
     });
@@ -327,9 +351,121 @@ async function main() {
     return networkCheckChain;
   }
 
+  let updateCheckPromise = null;
+  let updateInstallPromise = null;
+  let lastAutoInstallAttempt = 0;
+
+  function updateBusy() {
+    return updateState.installing || restarting || closing || stopping || rebooting;
+  }
+
+  // Checks the latest GitHub release. allowAuto lets the auto update start when no feed is live.
+  async function checkForUpdates({ allowAuto = true } = {}) {
+    if (updateCheckPromise) return updateCheckPromise;
+    if (updateBusy()) return updateInfo();
+    updateState.status = 'checking';
+    updateState.error = null;
+    updateCheckPromise = (async () => {
+      try {
+        const release = await fetchLatestRelease();
+        updateState.checkedAt = Date.now();
+        updateState.latestVersion = release.version;
+        updateState.releaseTag = release.tag;
+        updateState.releaseName = release.name;
+        updateState.releaseUrl = release.pageUrl;
+        updateState.notes = release.notes;
+        updateState.publishedAt = release.publishedAt;
+        updateState.release = release;
+        const newer = compareVersions(release.version, APP_VERSION) > 0;
+        updateState.status = newer ? 'available' : 'up-to-date';
+        console.log(newer
+          ? `[relay] Update available: ${release.version} (current ${APP_VERSION}).`
+          : `[relay] impnlee Relay Deck ${APP_VERSION} is up to date.`);
+        if (newer && allowAuto) maybeAutoInstall();
+      } catch (error) {
+        updateState.checkedAt = Date.now();
+        updateState.status = 'error';
+        updateState.error = error.message || 'Could not check for updates.';
+        console.error(`[relay] Update check failed: ${updateState.error}`);
+      } finally {
+        updateCheckPromise = null;
+      }
+      return updateInfo();
+    })();
+    return updateCheckPromise;
+  }
+
+  // Auto install waits until no feed is live, so an update never cuts a stream.
+  function maybeAutoInstall() {
+    if (!config.autoUpdate) return;
+    if (updateState.status !== 'available' || updateState.installing || updateInstallPromise) return;
+    if (updateBusy() || lastSnapshot?.input?.live) return;
+    const now = Date.now();
+    if (now - lastAutoInstallAttempt < 10000) return;
+    lastAutoInstallAttempt = now;
+    console.log(`[relay] Auto update: starting version ${updateState.latestVersion}.`);
+    startUpdate({ auto: true }).catch((error) => console.error(`[relay] Auto update failed: ${error.message}`));
+  }
+
+  function startUpdate({ auto = false, force = false } = {}) {
+    if (updateBusy() || updateInstallPromise) {
+      return Promise.reject(new HttpError(409, 'impnlee Relay Deck is already installing an update or restarting.'));
+    }
+    if (lastSnapshot?.input?.live && !force && !auto) {
+      return Promise.reject(new HttpError(409, 'A feed is live. Confirm the installation to restart now.'));
+    }
+    const release = updateState.release;
+    if (!release || updateState.status !== 'available') {
+      return Promise.reject(new HttpError(409, 'No newer version is known. Check for updates first.'));
+    }
+    updateState.installing = true;
+    updateState.auto = auto;
+    updateState.error = null;
+    updateState.status = 'downloading';
+    console.log(`[relay] Installing impnlee Relay Deck ${release.version}${auto ? ' (automatic)' : ''}...`);
+    const run = (async () => {
+      let staged = null;
+      try {
+        staged = await downloadAndStageUpdate(release, { log: (line) => console.log(`[relay] ${line}`) });
+        if (closing) throw new Error('impnlee Relay Deck is stopping.');
+        updateState.status = 'installing';
+        console.log(`[relay] Checksum OK. Applying ${release.version} to ${ROOT}...`);
+        applyUpdateFiles(staged.sourceDir, ROOT, { log: (line) => console.log(`[relay] ${line}`) });
+        fs.rmSync(staged.tempDir, { recursive: true, force: true });
+        staged = null;
+        updateState.status = 'restarting';
+        console.log(`[relay] Update ${release.version} installed. Restarting...`);
+        closing = true;
+        // Give the dashboard time to read the restarting state.
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        await restartRelay();
+      } catch (error) {
+        if (staged) {
+          try {
+            fs.rmSync(staged.tempDir, { recursive: true, force: true });
+          } catch {
+            // Temp cleanup is best effort.
+          }
+        }
+        updateState.installing = false;
+        updateState.status = 'error';
+        updateState.error = error.message || 'The update failed.';
+        console.error(`[relay] Update failed: ${updateState.error}`);
+      }
+    })();
+    updateInstallPromise = run.finally(() => {
+      updateInstallPromise = null;
+    });
+    return Promise.resolve(updateInfo());
+  }
+
   async function applyConfigNow(rawConfig) {
-    const next = validateConfig(rawConfig, { dashboardPort: DASHBOARD_PORT });
     const previous = config;
+    const raw = { ...rawConfig };
+    // Older API callers do not send autoUpdate. Keep the saved value.
+    if (raw.autoUpdate === undefined) raw.autoUpdate = previous.autoUpdate;
+    const next = validateConfig(raw, { dashboardPort: DASHBOARD_PORT });
+    updateState.autoUpdate = next.autoUpdate;
     const previousInput = lastSnapshot?.input || { live: false, readyAt: null };
 
     // Ports the old engine config already listens on are skipped: the engine
@@ -391,6 +527,7 @@ async function main() {
     if (config.outputs.browser.enabled && !lastSnapshot?.outputs.browser.listening) {
       warnings.push('Browser output is enabled in the config, but WebRTC is not listening. Check the engine message.');
     }
+    if (next.autoUpdate) maybeAutoInstall();
     return { ok: true, warnings, state: lastSnapshot };
   }
 
@@ -401,6 +538,9 @@ async function main() {
   let lastRebootInfo = { allowed: false, reason: '' };
   let pollTimer = null;
   let networkTimer = null;
+  let updateCheckTimer = null;
+  let updateStartupTimer = null;
+  let autoInstallTimer = null;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -416,6 +556,57 @@ async function main() {
       if (pathname === '/api/network' && req.method === 'GET') {
         const result = await runNetworkCheck();
         sendJson(res, 200, { ok: true, ...result, state: lastSnapshot });
+        return;
+      }
+
+      if (pathname === '/api/update' && req.method === 'GET') {
+        if (!lastSnapshot) await pollOnce();
+        sendJson(res, 200, { ok: true, ...updateInfo(), state: lastSnapshot });
+        return;
+      }
+
+      if (pathname === '/api/update/check' && req.method === 'POST') {
+        if (closing || restarting) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
+        const info = await checkForUpdates();
+        if (!lastSnapshot) await pollOnce();
+        sendJson(res, 200, { ok: true, ...info, state: lastSnapshot });
+        return;
+      }
+
+      if (pathname === '/api/update/install' && req.method === 'POST') {
+        if (closing || restarting) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
+        if (updateBusy() || updateInstallPromise) throw new HttpError(409, 'An update is already in progress.');
+        const body = await readJsonBody(req);
+        if (updateState.status !== 'available' || !updateState.release) {
+          await checkForUpdates({ allowAuto: false });
+        }
+        if (updateState.status === 'error') throw new HttpError(502, updateState.error || 'Could not check for updates.');
+        if (updateState.status !== 'available' || !updateState.release) {
+          if (!lastSnapshot) await pollOnce();
+          sendJson(res, 200, { ok: true, upToDate: true, ...updateInfo(), state: lastSnapshot });
+          return;
+        }
+        const info = await startUpdate({ auto: false, force: body.force === true });
+        sendJson(res, 202, { ok: true, ...info });
+        return;
+      }
+
+      if (pathname === '/api/update/auto' && req.method === 'POST') {
+        if (closing || restarting) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
+        const body = await readJsonBody(req);
+        if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Send enabled: true or false.');
+        const run = applyChain.then(async () => {
+          if (closing || restarting) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
+          const next = validateConfig({ ...config, autoUpdate: body.enabled }, { dashboardPort: DASHBOARD_PORT });
+          saveConfig(CONFIG_FILE, next);
+          config = next;
+          updateState.autoUpdate = next.autoUpdate;
+          await pollFresh();
+          if (next.autoUpdate) maybeAutoInstall();
+          return { ok: true, autoUpdate: next.autoUpdate, update: updateInfo(), state: lastSnapshot };
+        });
+        applyChain = run.catch(() => {});
+        sendJson(res, 200, await run);
         return;
       }
 
@@ -543,6 +734,12 @@ async function main() {
     pollTimer = null;
     clearInterval(networkTimer);
     networkTimer = null;
+    clearInterval(updateCheckTimer);
+    updateCheckTimer = null;
+    clearTimeout(updateStartupTimer);
+    updateStartupTimer = null;
+    clearInterval(autoInstallTimer);
+    autoInstallTimer = null;
     outputs.stopAll();
     try {
       server.closeAllConnections?.();
@@ -632,6 +829,15 @@ async function main() {
   networkTimer = setInterval(() => {
     runNetworkCheck().catch((error) => console.error('[relay] Network check failed:', error.message));
   }, 2000).unref();
+
+  // Version check at start and every 6 hours. Auto install runs when no feed is live.
+  updateStartupTimer = setTimeout(() => {
+    checkForUpdates().catch(() => {});
+  }, 15000).unref();
+  updateCheckTimer = setInterval(() => {
+    checkForUpdates().catch(() => {});
+  }, 6 * 60 * 60 * 1000).unref();
+  autoInstallTimer = setInterval(() => maybeAutoInstall(), 10000).unref();
 
   server.on('error', async (error) => {
     console.error(`[relay] HTTP server error: ${error.message}`);

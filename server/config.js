@@ -5,6 +5,7 @@ import path from 'node:path';
 export const DEFAULTS = Object.freeze({
   serverPort: 5555,
   publicHost: '',
+  autoUpdate: true,
   ports: {
     rtmp: 1935,
     webrtc: 8889,
@@ -144,6 +145,7 @@ export function validateConfig(raw, options = {}) {
   return {
     serverPort,
     publicHost,
+    autoUpdate: readBoolean(raw.autoUpdate, DEFAULTS.autoUpdate, 'Auto update switch'),
     ports: {
       rtmp: rtmpPort,
       webrtc: webrtcPort,

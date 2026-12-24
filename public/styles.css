@@ -1395,6 +1395,14 @@ p {
 .network-actions .hint {
   margin-top: 6px;
 }
+.update-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.update-block .notice-actions .hint {
+  margin-top: 6px;
+}
 
 /* Footer and toast */
 

@@ -3,6 +3,7 @@ import { WhepPlayer, buildWhepUrl } from '/player.js';
 const DEFAULT_CONFIG = {
   serverPort: 5555,
   publicHost: '',
+  autoUpdate: true,
   ports: {
     rtmp: 1935,
     webrtc: 8889,
@@ -93,6 +94,11 @@ const els = {
   serverPortNoticeText: $('server-port-notice-text'),
   restartServerBtn: $('restart-server-btn'),
   restartAppBtn: $('restart-app-btn'),
+  updateAuto: $('update-auto-enabled'),
+  updateStatus: $('update-status'),
+  updateCheckBtn: $('update-check-btn'),
+  updateInstallBtn: $('update-install-btn'),
+  updateLink: $('update-link'),
   serviceStatus: $('service-status'),
   autostartSwitch: $('autostart-enabled'),
   autostartStatus: $('autostart-status'),
@@ -136,6 +142,8 @@ let pollCount = 0;
 let toastTimer = null;
 let lastDetectedHost = null;
 let suppressHostToast = false;
+let updateBusy = false;
+let loadedVersion = null;
 
 const preview = new WhepPlayer(els.previewVideo, {
   muted: true,
@@ -198,6 +206,7 @@ function readDraft() {
   return {
     serverPort: Number(els.serverPort.value),
     publicHost: els.publicHost.value.trim(),
+    autoUpdate: savedConfig ? savedConfig.autoUpdate !== false : true,
     ports: {
       rtmp: Number(els.rtmpPort.value),
       webrtc: Number(els.webrtcPort.value),
@@ -623,6 +632,47 @@ function render(state) {
     els.serverNote.textContent = [serverNote, rebootInfo.reason].join(' ');
   }
 
+  // Software update.
+  const update = state.update || {};
+  if (els.updateAuto) {
+    els.updateAuto.checked = state.config.autoUpdate !== false;
+    const updateLocked = updateBusy || update.installing || restartingServer || rebootBusy;
+    els.updateAuto.disabled = updateLocked;
+    const status = update.status || 'idle';
+    if (status === 'checking') {
+      els.updateStatus.textContent = 'Checking GitHub for a new version…';
+    } else if (status === 'available') {
+      els.updateStatus.textContent = `Version ${update.latestVersion} is available. You have ${update.currentVersion}.`;
+    } else if (status === 'up-to-date') {
+      els.updateStatus.textContent = `Version ${update.currentVersion} is the latest.`;
+    } else if (status === 'downloading') {
+      els.updateStatus.textContent = `Downloading version ${update.latestVersion}…`;
+    } else if (status === 'installing') {
+      els.updateStatus.textContent = `Installing version ${update.latestVersion}…`;
+    } else if (status === 'restarting') {
+      els.updateStatus.textContent = `Restarting on version ${update.latestVersion}…`;
+    } else if (status === 'error') {
+      els.updateStatus.textContent = `Update problem: ${update.error || 'Unknown error.'}`;
+    } else {
+      els.updateStatus.textContent = `Version ${update.currentVersion || state.app.version}.`;
+    }
+    if (update.checkedAt && !['checking', 'downloading', 'installing', 'restarting'].includes(status)) {
+      const checkedAt = new Date(update.checkedAt);
+      els.updateStatus.textContent += ` Last checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+    }
+    const showInstall = status === 'available' && !update.installing;
+    els.updateInstallBtn.hidden = !showInstall;
+    els.updateInstallBtn.disabled = updateLocked || update.installing;
+    els.updateInstallBtn.textContent = `Install version ${update.latestVersion || ''}`.trim();
+    els.updateCheckBtn.disabled = updateLocked || status === 'checking';
+    els.updateCheckBtn.textContent = status === 'checking' ? 'Checking…' : 'Check for updates';
+    if (els.updateLink) {
+      const hasLink = Boolean(update.releaseUrl) && (status === 'available' || status === 'downloading' || status === 'installing');
+      els.updateLink.hidden = !hasLink;
+      if (hasLink) els.updateLink.href = update.releaseUrl;
+    }
+  }
+
   // Addressing.
   els.addressSummary.textContent = host;
   els.detectedHost.textContent = state.app.detectedHost;
@@ -659,6 +709,13 @@ async function refreshServerControls() {
 }
 
 function applyState(state) {
+  const version = state.app?.version || '';
+  if (loadedVersion === null) loadedVersion = version;
+  else if (version && version !== loadedVersion) {
+    // The server was updated and restarted. Reload to use the new dashboard files.
+    window.location.reload();
+    return;
+  }
   const signature = JSON.stringify(state.config);
   const savedChanged = signature !== savedSignature;
 
@@ -731,6 +788,95 @@ async function checkIp() {
     showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
   } finally {
     els.checkIpBtn.disabled = false;
+  }
+}
+
+function updateFromPayload(payload) {
+  const { ok, state, ...info } = payload;
+  return info;
+}
+
+async function checkUpdates() {
+  if (updateBusy) return;
+  updateBusy = true;
+  if (lastState) render(lastState);
+  try {
+    const response = await fetch('/api/update/check', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(payload.error || 'Could not check for updates.', 'error', 6000);
+      return;
+    }
+    if (payload.state) applyState({ ...payload.state, update: updateFromPayload(payload) });
+    if (payload.status === 'available') showToast(`Version ${payload.latestVersion} is available.`, 'info', 6000);
+    else if (payload.status === 'up-to-date') showToast(`Version ${payload.currentVersion} is the latest.`, 'success');
+    else if (payload.status === 'error') showToast(`Update check failed: ${payload.error || 'Unknown error.'}`, 'error', 7000);
+  } catch {
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
+  } finally {
+    updateBusy = false;
+    if (lastState) render(lastState);
+  }
+}
+
+async function installUpdate() {
+  if (updateBusy || !lastState) return;
+  const update = lastState.update || {};
+  const live = Boolean(lastState.input?.live);
+  const message = live
+    ? `Install version ${update.latestVersion} now? The live stream stops. impnlee Relay Deck installs the update and restarts. The feed must start again.`
+    : `Install version ${update.latestVersion} now? impnlee Relay Deck installs the update and restarts. This page reloads when the new version is ready.`;
+  if (!window.confirm(message)) return;
+  updateBusy = true;
+  render(lastState);
+  try {
+    const response = await fetch('/api/update/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(payload.error || 'Could not start the update.', 'error', 7000);
+      return;
+    }
+    if (payload.state) applyState({ ...payload.state, update: updateFromPayload(payload) });
+    if (payload.upToDate) {
+      showToast(`Version ${payload.currentVersion} is the latest.`, 'success');
+      return;
+    }
+    showToast('Installing the update. This page reloads when the new version is ready.', 'info', 8000);
+  } catch {
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
+  } finally {
+    updateBusy = false;
+    if (lastState) render(lastState);
+  }
+}
+
+async function toggleAutoUpdate() {
+  if (updateBusy || !lastState) return;
+  const enabled = els.updateAuto.checked;
+  updateBusy = true;
+  render(lastState);
+  try {
+    const response = await fetch('/api/update/auto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(payload.error || 'Could not change the update setting.', 'error', 6000);
+      return;
+    }
+    if (payload.state) applyState({ ...payload.state, update: payload.update || payload.state.update });
+    showToast(enabled ? 'Automatic updates turned on.' : 'Automatic updates turned off.', 'success');
+  } catch {
+    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
+  } finally {
+    updateBusy = false;
+    if (lastState) render(lastState);
   }
 }
 
@@ -1031,6 +1177,9 @@ function bindEvents() {
   els.discardBtn.addEventListener('click', discardChanges);
   els.ndiRetry.addEventListener('click', retryNdi);
   els.checkIpBtn?.addEventListener('click', checkIp);
+  els.updateCheckBtn?.addEventListener('click', checkUpdates);
+  els.updateInstallBtn?.addEventListener('click', installUpdate);
+  els.updateAuto?.addEventListener('change', toggleAutoUpdate);
   els.restartServerBtn.addEventListener('click', restartServer);
   if (els.restartAppBtn) els.restartAppBtn.addEventListener('click', restartServer);
   els.autostartSwitch.addEventListener('change', toggleAutostart);

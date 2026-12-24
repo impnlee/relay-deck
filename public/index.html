@@ -432,6 +432,24 @@
               <div class="notice-actions">
                 <button type="button" class="btn btn-small" id="restart-app-btn">Restart impnlee Relay Deck</button>
               </div>
+              <div class="update-block" id="update-block">
+                <div class="field server-autostart">
+                  <label for="update-auto-enabled">Install updates automatically</label>
+                  <div class="server-controls">
+                    <label class="switch">
+                      <input type="checkbox" id="update-auto-enabled" role="switch" aria-label="Install updates automatically">
+                      <span class="switch-track" aria-hidden="true"></span>
+                    </label>
+                    <span class="server-autostart-status" id="update-status" role="status">Version …</span>
+                  </div>
+                </div>
+                <div class="notice-actions">
+                  <button type="button" class="btn btn-small" id="update-check-btn">Check for updates</button>
+                  <button type="button" class="btn btn-small btn-primary" id="update-install-btn" hidden>Install update</button>
+                  <a class="hint" id="update-link" href="https://github.com/impnlee/relay-deck/releases" target="_blank" rel="noopener" hidden>Release notes</a>
+                </div>
+                <p class="hint">impnlee Relay Deck checks GitHub for a new version when it starts and every 6 hours. With automatic install on, a new version installs and restarts the server when no feed is live. Settings in <code>data/config.json</code> and the downloaded binaries stay.</p>
+              </div>
               <p class="hint">On Windows, autostart uses a shortcut in the Startup folder and starts when you sign in. To start at boot without sign-in and to control it from Services, install the Windows service: <code>node cli.js service install</code>. On Linux with systemd, autostart uses the service <code>relay-deck.service</code>. In a terminal: <code>node cli.js autostart on</code>, <code>node cli.js autostart off</code>, <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js service restart</code>, <code>node cli.js reboot --yes</code>.</p>
               <p class="hint" id="server-note"></p>
               <div class="notice notice-warn" id="reboot-notice" hidden>

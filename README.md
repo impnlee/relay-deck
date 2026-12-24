@@ -284,12 +284,22 @@ When no Windows service is installed, autostart uses a shortcut in your Startup 
 
 Autostart and reboot use the systemd unit `relay-deck.service` and the narrow sudo rules in `/etc/sudoers.d/relay-deck`. The old installer `scripts/install-autostart.sh` was removed in v1.4.0. Linux autostart and reboot work only when that unit and sudo rule already exist. On a Linux server without them, the dashboard shows that autostart is not available.
 
+### Updates
+
+- **Check**: impnlee Relay Deck reads the latest release from GitHub (`https://api.github.com/repos/impnlee/relay-deck/releases/latest`) when it starts and every 6 hours. The **Check for updates** button in the **Server** card checks at once.
+- **Auto update**: on by default (`"autoUpdate": true` in `data/config.json`). When a newer version exists and no feed is live, impnlee Relay Deck downloads, checks and installs it, then restarts. If a feed is live, it waits until the feed stops. Turn it off with the **Install updates automatically** switch or set `"autoUpdate": false`.
+- **Manual install**: click **Install version X** in the **Server** card, or run `node cli.js update`. A live feed stops when the server restarts. The dashboard asks first.
+- **Checksum**: every update zip is checked against the release `.zip.sha256` file before any file changes. A missing or wrong checksum stops the update and shows an error.
+- **What stays**: `data/config.json`, `bin/`, `run/`, `.git/` and `node_modules/` are not replaced. The update copies the tracked project files over the install folder and restarts impnlee Relay Deck. The Windows service restart uses the same WinSW path as the restart button.
+- **Offline install**: `node cli.js update` works without a running server. It installs the files and prints that a restart is needed.
+
 ### Dashboard
 
 - **Start impnlee Relay Deck at start**: turns autostart on or off. On Windows without the service it adds or removes the Startup folder shortcut. With the Windows service installed, the switch is locked on and the line under it says the service starts the server at boot. On Linux it runs `systemctl enable` / `disable relay-deck.service`.
 - **Windows service** line (Windows only): shows if the service is installed, running and if this server runs as the service. When it is not installed, it shows the install command `node cli.js service install`.
 - **Restart impnlee Relay Deck**: stops the engine and outputs, then starts the server again on the saved server port. It works with or without a port change. As a Windows service, it restarts through WinSW (`restart!`). Without the service, it starts a new detached `node server\index.js` and writes to `run/relay.log`. The page waits, then reloads.
 - **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself on Linux, at boot with the Windows service, and when you sign in with the Startup shortcut. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the machine is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
+- **Software update**: the **Server** card shows the current version and the last check time. It checks GitHub for a new release when impnlee Relay Deck starts and every 6 hours. **Check for updates** checks at once. When a newer version exists, **Install version X** downloads the release zip, checks its SHA-256 checksum, copies the new files over the install folder, keeps `data/config.json`, `bin/` and `run/`, and restarts impnlee Relay Deck. The page reloads when the new version answers. **Install updates automatically** (default on) starts the install by itself when no feed is live, so an update never cuts a live stream. If a feed is live, the automatic install waits until the feed stops. In a terminal, use `node cli.js update` or `node cli.js update --check`.
 
 ### CLI
 
@@ -300,6 +310,7 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 | `node cli.js status` | Shows the dashboard address, if the server answers, the autostart state and the Windows service state. |
 | `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. It works with or without a port change. In the Windows service, it restarts the service. |
 | `node cli.js ip` | Shows the machine LAN IP and the host that the links use. It checks the running server; without a running server it checks this machine only. Add `--json` for machine-readable output. |
+| `node cli.js update` | Checks GitHub for a newer release, checks its checksum, installs it and restarts impnlee Relay Deck. When the server is not running, it installs the files only. Add `--check` to check without installing, and `--json` for machine-readable output. |
 | `node cli.js stop` | Stops impnlee Relay Deck and the engine cleanly. |
 | `node cli.js autostart` | Shows the autostart state. |
 | `node cli.js autostart on` | Turns autostart on (Startup shortcut, or systemd on Linux). |
@@ -310,7 +321,7 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 | `node cli.js service start\|stop\|restart` | Controls the Windows service. |
 | `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. It refuses when autostart is off, because the relay would stay off after the reboot. |
 
-Add `--json` after `status`, `ip`, `restart`, `stop`, `autostart`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
+Add `--json` after `status`, `ip`, `update`, `restart`, `stop`, `autostart`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
 
 ## Configuration
 
@@ -320,6 +331,7 @@ impnlee Relay Deck stores its settings in `data/config.json`:
 {
   "serverPort": 5555,
   "publicHost": "",
+  "autoUpdate": true,
   "ports": { "rtmp": 1935, "webrtc": 8889, "webrtcIceUdp": 8189 },
   "outputs": {
     "browser": { "enabled": true },
@@ -333,6 +345,7 @@ impnlee Relay Deck stores its settings in `data/config.json`:
 | --- | --- |
 | `serverPort` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `ports.webrtc`. Not 8554 or 9997. Takes effect after an impnlee Relay Deck restart. |
 | `publicHost` | Empty for auto-detect, or an IPv4 address, IPv6 address or hostname. No scheme, port or path. A value that matches the machine IP follows the machine IP when the network address changes. |
+| `autoUpdate` | `true` or `false`. Default `true`. When on, a new release installs and restarts the server while no feed is live. |
 | `ports.rtmp` | Whole number from 1024 to 65535. Must differ from `ports.webrtc` and `serverPort`. Not 8554 or 9997. |
 | `ports.webrtc` | Whole number from 1024 to 65535. Must differ from `ports.rtmp` and `serverPort`. Not 8554 or 9997. |
 | `ports.webrtcIceUdp` | Whole number from 1024 to 65535. Must differ from the SRT port. Not 5353. |

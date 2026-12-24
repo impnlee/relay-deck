@@ -8,9 +8,11 @@ import { effectivePublicHost, loadConfig } from './server/config.js';
 import { canReboot, clearWindowsStartupShortcut, getAutostartState, installHint, rebootHost, setAutostart } from './server/host.js';
 import { detectLanHost } from './server/network.js';
 import { getServiceState, installService, serviceControl, uninstallService } from './server/service-windows.js';
+import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './server/update.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
 const CONFIG_FILE = path.resolve(process.env.CONFIG_FILE || path.join(ROOT, 'data', 'config.json'));
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 const HELP = `impnlee Relay Deck command line
 
@@ -19,6 +21,8 @@ Usage: node cli.js <command> [options]
 Commands:
   status              Show the dashboard address and server state.
   ip                  Check the LAN IP address and show the host that the links use.
+  update              Check GitHub for a new version and install it.
+  update --check      Check GitHub for a new version only.
   restart             Restart impnlee Relay Deck (keeps the saved server port).
   stop                Stop impnlee Relay Deck.
   latency             Check the settings that add delay to the streams.
@@ -32,7 +36,7 @@ Commands:
   help                Show this help.
 
 Options:
-  --json              Print machine-readable JSON (status, ip, autostart, service, reboot).
+  --json              Print machine-readable JSON (status, ip, update, autostart, service, reboot).
   --yes               Do not ask before reboot.
 `;
 
@@ -42,10 +46,15 @@ function configPort() {
   return Number.isInteger(envPort) && envPort >= 1024 && envPort <= 65535 ? envPort : config.serverPort;
 }
 
-async function api(method, pathname, port) {
+async function api(method, pathname, port, sendBody, timeoutMs = 6000) {
   const host = process.env.HOST && process.env.HOST !== '0.0.0.0' ? process.env.HOST : '127.0.0.1';
   const url = `http://${host}:${port}${pathname}`;
-  const response = await fetch(url, { method, signal: AbortSignal.timeout(6000) });
+  const options = { method, signal: AbortSignal.timeout(timeoutMs) };
+  if (sendBody !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(sendBody);
+  }
+  const response = await fetch(url, options);
   const body = await response.json().catch(() => ({}));
   return { ok: response.ok, status: response.status, body };
 }
@@ -202,6 +211,124 @@ async function cmdIp(asJson) {
   if (network.changed) console.log(`The address changed from ${network.previousDetectedHost} to ${network.detectedHost}.`);
   if (network.checkedLocally) console.log('The server is not reachable, so this check ran on this machine only.');
   console.log('The server checks the machine IP every 2 seconds and updates the links when it changes.');
+  return 0;
+}
+
+function printUpdateResult(info) {
+  if (info.status === 'error') {
+    console.error(`Update check failed: ${info.error || 'Unknown error.'}`);
+    return;
+  }
+  console.log(`Current version: ${info.currentVersion}`);
+  console.log(`Latest version: ${info.latestVersion || 'unknown'}`);
+  if (info.status === 'available') console.log(`New version ${info.latestVersion} is available: ${info.releaseUrl}`);
+  else console.log('impnlee Relay Deck is up to date.');
+  console.log(`Automatic updates: ${info.autoUpdate ? 'on' : 'off'}`);
+}
+
+async function cmdUpdate(args, asJson) {
+  const checkOnly = args.includes('--check');
+  const port = configPort();
+  let running = false;
+  let currentVersion = APP_VERSION;
+  try {
+    const result = await api('GET', '/api/update', port);
+    if (result.ok) {
+      running = true;
+      currentVersion = result.body.currentVersion || APP_VERSION;
+    }
+  } catch {
+    // The server is not running. Use the offline path below.
+  }
+
+  if (running) {
+    if (checkOnly) {
+      const result = await api('POST', '/api/update/check', port, undefined, 30000);
+      if (!result.ok) {
+        console.error(result.body.error || `Update check failed (HTTP ${result.status}).`);
+        return 1;
+      }
+      const info = result.body;
+      if (asJson) console.log(JSON.stringify(info, null, 2));
+      else printUpdateResult(info);
+      return info.status === 'error' ? 1 : 0;
+    }
+    let result;
+    try {
+      result = await api('POST', '/api/update/install', port, { force: true }, 30000);
+    } catch {
+      console.error(`Cannot reach impnlee Relay Deck on port ${port}. Is it running?`);
+      return 1;
+    }
+    if (!result.ok) {
+      console.error(result.body.error || `Update failed (HTTP ${result.status}).`);
+      return 1;
+    }
+    if (result.body.upToDate) {
+      if (asJson) console.log(JSON.stringify({ ok: true, upToDate: true, currentVersion: result.body.currentVersion }));
+      else console.log(`impnlee Relay Deck ${result.body.currentVersion} is up to date.`);
+      return 0;
+    }
+    const targetVersion = result.body.latestVersion;
+    if (!asJson) console.log(`Installing impnlee Relay Deck ${targetVersion}. Waiting for the restart...`);
+    const deadline = Date.now() + 120000;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    while (Date.now() < deadline) {
+      try {
+        const state = await api('GET', '/api/state', port, undefined, 4000);
+        const version = state.body?.app?.version;
+        if (state.ok && version && version !== currentVersion) {
+          if (asJson) console.log(JSON.stringify({ ok: true, fromVersion: currentVersion, toVersion: version }));
+          else console.log(`impnlee Relay Deck is running on version ${version}.`);
+          return 0;
+        }
+      } catch {
+        // The server is restarting.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    console.error('The update was requested, but the server did not answer with a new version yet. Check run/relay.log.');
+    return 1;
+  }
+
+  let release;
+  try {
+    release = await fetchLatestRelease();
+  } catch (error) {
+    console.error(`Update check failed: ${error.message}`);
+    return 1;
+  }
+  const newer = compareVersions(release.version, APP_VERSION) > 0;
+  const info = {
+    status: newer ? 'available' : 'up-to-date',
+    currentVersion: APP_VERSION,
+    latestVersion: release.version,
+    releaseUrl: release.pageUrl,
+  };
+  if (checkOnly || !newer) {
+    if (asJson) console.log(JSON.stringify(info, null, 2));
+    else printUpdateResult(info);
+    return 0;
+  }
+  let staged;
+  try {
+    if (!asJson) console.log(`Downloading impnlee Relay Deck ${release.version}...`);
+    staged = await downloadAndStageUpdate(release, { log: (line) => { if (!asJson) console.log(line); } });
+  } catch (error) {
+    console.error(`Update failed: ${error.message}`);
+    return 1;
+  }
+  try {
+    if (!asJson) console.log(`Checksum OK. Applying ${release.version} to ${ROOT}...`);
+    applyUpdateFiles(staged.sourceDir, ROOT, { log: (line) => { if (!asJson) console.log(line); } });
+  } catch (error) {
+    console.error(`Update failed: ${error.message}`);
+    return 1;
+  } finally {
+    fs.rmSync(staged.tempDir, { recursive: true, force: true });
+  }
+  if (asJson) console.log(JSON.stringify({ ok: true, installed: release.version, fromVersion: APP_VERSION, restarted: false }));
+  else console.log(`impnlee Relay Deck ${release.version} is installed. Start or restart it to use the new version.`);
   return 0;
 }
 
@@ -387,6 +514,7 @@ async function main() {
   }
   if (command === 'status') return cmdStatus(asJson);
   if (command === 'ip') return cmdIp(asJson);
+  if (command === 'update') return cmdUpdate(args, asJson);
 
   if (command === 'latency') return cmdLatency(asJson);
   if (command === 'restart') return cmdRestart(asJson);
