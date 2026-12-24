@@ -1,6 +1,6 @@
 # Third-party notices
 
-Relay Deck downloads and runs these separate programs. They are not part of Relay Deck's source code and keep their own licenses.
+impnlee Relay Deck downloads and runs these separate programs. They are not part of impnlee Relay Deck's source code and keep their own licenses.
 
 | Program | Version | License | Source |
 | --- | --- | --- | --- |

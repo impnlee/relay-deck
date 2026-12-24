@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Relay Deck installer for Linux x86_64.
+# impnlee Relay Deck installer for Linux x86_64.
 # Usage: bash scripts/install.sh [install-directory]
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,7 +22,7 @@ NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 
 mkdir -p "$TARGET"
 if [ "$ROOT" != "$TARGET" ]; then
-  say "Copying Relay Deck to $TARGET"
+  say "Copying impnlee Relay Deck to $TARGET"
   for item in package.json README.md THIRD_PARTY_NOTICES.md server public scripts; do
     cp -R "$ROOT/$item" "$TARGET/"
   done
@@ -33,4 +33,4 @@ say "Downloading and checking binaries (about 170 MB)"
 node scripts/setup.js
 
 say "Install complete in $TARGET"
-printf '\nStart Relay Deck:\n  cd %s\n  npm start\n\nThen open http://localhost:3000\n' "$TARGET"
+printf '\nStart impnlee Relay Deck:\n  cd %s\n  npm start\n\nThen open http://localhost:3000\n' "$TARGET"

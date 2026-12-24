@@ -19,9 +19,9 @@ jobs:
       - name: Build the release zip
         run: |
           TAG="${{ github.event.release.tag_name }}"
-          git archive --format=zip --prefix="relay-deck-${TAG}/" -o "relay-deck-${TAG}.zip" HEAD
-          sha256sum "relay-deck-${TAG}.zip" > "relay-deck-${TAG}.zip.sha256"
-          cp scripts/install.sh relay-deck-install.sh
+          git archive --format=zip --prefix="impnlee-relay-deck-${TAG}/" -o "impnlee-relay-deck-${TAG}.zip" HEAD
+          sha256sum "impnlee-relay-deck-${TAG}.zip" > "impnlee-relay-deck-${TAG}.zip.sha256"
+          cp scripts/install.sh impnlee-relay-deck-install.sh
 
       - name: Attach files to the release
         env:
@@ -29,7 +29,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           gh release upload "$TAG" \
-            "relay-deck-${TAG}.zip" \
-            "relay-deck-${TAG}.zip.sha256" \
-            "relay-deck-install.sh" \
+            "impnlee-relay-deck-${TAG}.zip" \
+            "impnlee-relay-deck-${TAG}.zip.sha256" \
+            "impnlee-relay-deck-install.sh" \
             --clobber

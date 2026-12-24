@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sends a DJI-like test feed (720p30 H.264 + AAC) to Relay Deck.
+# Sends a DJI-like test feed (720p30 H.264 + AAC) to impnlee Relay Deck.
 # Usage: npm run test-signal [seconds] [path]
 set -euo pipefail
 
