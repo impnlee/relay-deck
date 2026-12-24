@@ -14,6 +14,7 @@ jobs:
           fetch-depth: 1
       - name: Apply the patch
         run: |
+          set -x
           B64=/tmp/all.b64
           : > $B64
           for i in 00 01 02 03 14 15; do tr -d '\n' < tmp-patch/win-$i.b64 >> $B64; done
@@ -21,15 +22,12 @@ jobs:
           echo "b64 bytes: $(wc -c < $B64)"
           base64 -d $B64 | gunzip > /tmp/win.patch
           echo '55d683ead95da6178a58245fe78b2c51fba2ae5a2dbc23b58457447fbb79a8ce  /tmp/win.patch' | sha256sum -c
-          if ! git apply --verbose /tmp/win.patch; then
-            echo 'git apply failed, trying patch'
-            patch -p1 --no-backup-if-mismatch < /tmp/win.patch
-          fi
-      - name: Commit the files
-        run: |
+          git status --short || true
+          git apply --verbose /tmp/win.patch > /tmp/apply.log 2>&1 || true
+          cat /tmp/apply.log >> /tmp/win.patch.log 2>/dev/null || cp /tmp/apply.log /tmp/log.txt
           git config user.name impnlee
           git config user.email impnlee@users.noreply.github.com
+          cp /tmp/apply.log apply-log.txt
           git add -A
-          git status --short
-          git commit -m 'Add Windows support and Windows autostart, remove Linux-only autostart installer'
+          git commit -m 'Apply Windows patch (diagnostic)' -m "$(cat /tmp/apply.log | head -30)" || true
           git push origin main
