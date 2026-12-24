@@ -136,6 +136,7 @@ async function cmdStatus(asJson) {
   const info = {
     root: ROOT,
     host: os.hostname(),
+    port,
     dashboard: `http://${os.hostname()}:${port}`,
     online,
     engineOnline: Boolean(health?.engineOnline),

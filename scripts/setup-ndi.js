@@ -33,6 +33,12 @@ function main() {
     console.log('NDI on Linux uses ndi-streamer from "npm run setup". Nothing else is needed.');
     return;
   }
+  const force = process.argv.includes('--force');
+  const existing = path.join(TARGET_DIR, 'rtmp2ndi.exe');
+  if (!force && fs.existsSync(existing) && fs.statSync(existing).size > 0) {
+    console.log('RTMP2NDI is already installed: bin/rtmp2ndi/rtmp2ndi.exe (add --force to download it again)');
+    return;
+  }
   fs.mkdirSync(BIN_DIR, { recursive: true });
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
   fs.mkdirSync(TMP_DIR, { recursive: true });

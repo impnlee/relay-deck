@@ -136,10 +136,23 @@ export async function installService({ log = () => {} } = {}) {
   }
   const current = await queryService();
   if (current.installed) {
-    return {
-      ok: false,
-      error: 'The Windows service is already installed. Run "node cli.js service restart", or run "node cli.js service uninstall" first.',
-    };
+    // Already installed: update the service so it runs from this folder and with this node.exe.
+    log('The Windows service is already installed. Updating it to this folder...');
+    if (current.running) {
+      runWrapper(['stopwait']);
+      await waitFor(async () => !(await queryService()).running, 25000);
+    }
+    if (fs.existsSync(WRAPPER_EXE)) {
+      runWrapper(['uninstall']);
+      await waitFor(async () => !(await queryService()).installed, 60000);
+    }
+    if ((await queryService()).installed) {
+      const removed = await run('sc.exe', ['delete', SERVICE_ID]);
+      if (removed.code === 0) await waitFor(async () => !(await queryService()).installed, 10000);
+    }
+    if ((await queryService()).installed) {
+      return { ok: false, error: `Could not update the Windows service. ${NEED_ADMIN}` };
+    }
   }
   fs.mkdirSync(WRAPPER_DIR, { recursive: true });
   fs.writeFileSync(WRAPPER_XML, renderServiceXml());

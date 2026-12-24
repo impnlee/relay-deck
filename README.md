@@ -11,7 +11,7 @@ impnlee Relay Deck is a small Node.js server and dashboard. It wraps [MediaMTX](
 ## Requirements
 
 - Windows 10 or 11 x86_64, or Linux x86_64 (Ubuntu 22.04 or newer is a good fit).
-- Node.js 20 or newer.
+- Node.js 20 or newer. The one-click Windows setup installs Node.js 22 LTS for you when it is missing.
 - `curl` and `tar` for the setup script. On Windows it falls back to PowerShell when `curl` is missing.
 - For NDI on Linux only: the **NDI runtime**. It is licensed separately by Vizrt NDI AB. On Windows the NDI sender carries its own runtime.
 
@@ -21,6 +21,29 @@ The setup script downloads pinned versions of MediaMTX v1.23.0 and FFmpeg. It ch
 - Linux: `bin/mediamtx`, `bin/ffmpeg` (FFmpeg 6.0.1 static) and `bin/ndistreamer` (ndi-streamer 2.0.1, about 170 MB).
 
 On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output). `node cli.js service install` adds the Windows service; it downloads WinSW v2.12.0 (about 18 MB) to `bin/winsw/` on first use. See [Autostart, restart and reboot](#autostart-restart-and-reboot).
+
+Re-running `npm run setup` or `npm run setup-ndi` skips binaries that are already in `bin/`. Add `--force` (`npm run setup -- --force`) to download them again.
+
+## One-click Windows install
+
+The release file `impnlee-relay-deck-windows-setup.cmd` installs everything:
+
+1. Download `impnlee-relay-deck-windows-setup.cmd` from the [latest release](https://github.com/impnlee/relay-deck/releases/latest).
+2. Double-click the file. Accept the User Account Control prompt. You do not need to unzip anything or install Node.js first.
+
+The script downloads the latest release and unpacks it to `C:\Program Files\impnlee Relay Deck`. Then it:
+
+1. Installs Node.js 22.24.0 LTS (from nodejs.org, checksum checked, silent) if Node.js 20 or newer is not found.
+2. Downloads MediaMTX v1.23.0, FFmpeg 9.1 and the RTMP2NDI NDI sender. It checks each SHA-256 checksum.
+3. Adds Windows Firewall rules for `node.exe`, `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` on private and domain networks.
+4. Installs and starts the Windows service `impnlee-relay-deck`, so impnlee Relay Deck starts at boot, before sign-in, and restarts after a crash.
+5. Waits for the dashboard and opens `http://localhost:3000` in the browser.
+
+To install from the zip instead: unzip `impnlee-relay-deck-<tag>.zip` anywhere and double-click `scripts\Install-Windows.cmd`. It installs in that folder in place.
+
+Run the installer again to repair or update. It stops the service, updates the files, reinstalls the service and keeps `data\config.json`.
+
+Options for `scripts\install-windows.ps1` (Command Prompt or PowerShell): `-SkipService` (files only), `-NoBrowser`, `-NoPause` (`-NoPause` is for scripts; it stops the script from waiting for Enter), `-Force` (download the binaries again).
 
 ## Quick start
 
@@ -54,9 +77,11 @@ The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. T
 
 Each GitHub release includes these files:
 
-- `impnlee-relay-deck-<tag>.zip`: the full project, including the installer.
+- `impnlee-relay-deck-windows-setup.cmd`: the one-click Windows setup. Double-click it. See [One-click Windows install](#one-click-windows-install).
+- `impnlee-relay-deck-windows.zip`: the full project zip that the one-click setup downloads. Same files as the tag zip.
+- `impnlee-relay-deck-<tag>.zip`: the full project, including the installers.
 - `impnlee-relay-deck-<tag>.zip.sha256`: the checksum of the zip file.
-- `impnlee-relay-deck-install.sh`: the installer script.
+- `impnlee-relay-deck-install.sh`: the installer script for Linux.
 
 The release workflow (`.github/workflows/release.yml`) builds these files when a release is published.
 
@@ -69,7 +94,7 @@ bash scripts/install.sh
 npm start
 ```
 
-The installer checks Node.js 20 or newer, runs `npm run setup` to download the binaries, and prints the start command. It is for Linux. On Windows, unzip the file, open the folder in Command Prompt or PowerShell, and run `npm run setup`, then `npm run setup-ndi` for NDI and `npm start` (or `npm run start-hidden`). You can give the Linux installer a target directory: `bash scripts/install.sh /opt/relay-deck`.
+The Linux installer checks Node.js 20 or newer, runs `npm run setup` to download the binaries, and prints the start command. It is for Linux. On Windows, unzip the file and double-click `scripts\Install-Windows.cmd` (see [One-click Windows install](#one-click-windows-install)). For a manual start, run `npm run setup`, then `npm run setup-ndi` for NDI and `npm start` (or `npm run start-hidden`). You can give the Linux installer a target directory: `bash scripts/install.sh /opt/relay-deck`.
 
 ## Connect DJI Fly
 
@@ -158,7 +183,7 @@ Open the ports you use in the server firewall. Audio converter traffic stays on 
 
 On Windows, NDI uses **RTMP2NDI** (NDI Starter Pack) as the sender. It is a small RTMP server that sends the stream as NDI.
 
-1. Run `npm run setup-ndi` once in the install folder. It downloads RTMP2NDI v0.2, checks the SHA-256 checksum, and unpacks `bin/rtmp2ndi/rtmp2ndi.exe` with its DLLs. It includes the NDI runtime, so no NDI SDK is needed.
+1. Run `npm run setup-ndi` once in the install folder, or use the one-click Windows setup, which does this for you. It downloads RTMP2NDI v0.2, checks the SHA-256 checksum, and unpacks `bin/rtmp2ndi/rtmp2ndi.exe` with its DLLs. It includes the NDI runtime, so no NDI SDK is needed.
 2. Turn on **NDI** in the dashboard, set the source name, and click **Apply changes**.
 3. In vMix, choose **Add Input → NDI / OMT**.
 
@@ -233,14 +258,14 @@ node cli.js service start
 node cli.js service uninstall
 ```
 
-- **Install**: run `node cli.js service install` in a terminal, or `npm run service -- install`. Windows shows a User Account Control prompt; accept it. The installer writes `bin/winsw/impnlee-relay-deck-service.xml`, installs the service `impnlee-relay-deck` (display name **impnlee Relay Deck**), starts it, and removes the Startup folder shortcut so a second copy does not start at sign-in.
+- **Install**: run `node cli.js service install` in a terminal, or `npm run service -- install`, or use the one-click Windows setup. Windows shows a User Account Control prompt; accept it. The installer writes `bin/winsw/impnlee-relay-deck-service.xml`, installs the service `impnlee-relay-deck` (display name **impnlee Relay Deck**), starts it, and removes the Startup folder shortcut so a second copy does not start at sign-in. If the service is already installed, the command stops it, removes it and installs it again from the current folder, so settings and node.exe path are updated.
 - **Runs as**: `LocalSystem` (the Windows default). It starts at boot before anyone signs in. The service sets `RELAY_SERVICE=1` for the server.
 - **Restart after a crash**: WinSW restarts the service 5 seconds after a non-zero exit.
 - **Stop cleanly**: on a service stop, WinSW runs `node cli.js stop`, so MediaMTX, FFmpeg and rtmp2ndi stop cleanly. If a hard stop leaves a process behind, the next service start removes leftover `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` from this folder's `bin/` before it starts the engine.
 - **Service logs**: WinSW writes `run/impnlee-relay-deck-service.*.log` (stdout and stderr), rolled at 10 MB with 4 old files.
 - **Controls**: the dashboard **Server** card shows the service state. The **Restart impnlee Relay Deck** button restarts the service when the server runs as the service; it uses WinSW's `restart!` command. From a terminal, use `node cli.js service restart` (or `sc start impnlee-relay-deck` / `sc stop impnlee-relay-deck` from an elevated prompt).
 - **Reboot**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. With the service installed, autostart counts as on, so the reboot button is available and impnlee Relay Deck starts again at boot without sign-in.
-- **Firewall**: allow `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` (and `node.exe` for the dashboard) through Windows Defender Firewall on private networks.
+- **Firewall**: allow `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` (and `node.exe` for the dashboard) through Windows Defender Firewall on private networks. The one-click Windows setup adds these rules for you (group **impnlee Relay Deck**).
 - **Dashboard address**: use the LAN IP or `http://localhost:<serverPort>` (default 3000). The service uses `data/config.json`, not `PORT` or other shell variables.
 
 ### Windows Startup folder shortcut (no service installed)
@@ -398,7 +423,7 @@ This is expected. MediaMTX closes the current RTMP connection when the listen po
 Read the message on the page. A new server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the saved address manually and check `run/relay.log` (or `run/impnlee-relay-deck-service.*.log` when it runs as the Windows service) for the error.
 
 **The Windows service does not start, or the dashboard does not answer after `service install`.**
-Run `node cli.js service status`. If it says installed, stopped, start it from Services (`services.msc`) or with `node cli.js service start`. Read `run/impnlee-relay-deck-service.err.log` for the server error. Check that `bin/mediamtx.exe` and `bin/ffmpeg.exe` exist (run `npm run setup`). If the service was installed from a folder that moved later, run `node cli.js service install` again after `service uninstall`. Check that another copy is not already using the ports: with the Startup shortcut still on, the extra copy cannot bind the ports and exits.
+Run `node cli.js service status`. If it says installed, stopped, start it from Services (`services.msc`) or with `node cli.js service start`. Read `run/impnlee-relay-deck-service.err.log` for the server error. Check that `bin/mediamtx.exe` and `bin/ffmpeg.exe` exist (run `npm run setup`, or run the Windows installer again). If the service was installed from a folder that moved later, run the Windows installer again, or `node cli.js service install`: it updates the service to the current folder. Check that another copy is not already using the ports: with the Startup shortcut still on, the extra copy cannot bind the ports and exits.
 
 **Windows: child windows appear when the server starts hidden.**
 The server starts `mediamtx.exe` and `ffmpeg.exe` hidden. If a console window still shows, update to this version; older versions did not hide child processes on Windows.

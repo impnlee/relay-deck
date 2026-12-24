@@ -136,6 +136,7 @@ function fail(message) {
 }
 
 function main() {
+  const force = process.argv.includes('--force');
   const isLinux = process.platform === 'linux' && process.arch === 'x64';
   if (!isLinux && !(IS_WINDOWS && process.arch === 'x64')) {
     fail('the automatic setup downloads Windows x86_64 or Linux x86_64 binaries. Install MediaMTX v1.23.0 and FFmpeg with libopus and libx264 manually, then point MEDIAMTX_PATH and FFMPEG_PATH at them.');
@@ -148,6 +149,11 @@ function main() {
 
   try {
     for (const asset of assets) {
+      const targetPath = path.join(BIN_DIR, archiveName(asset.binary));
+      if (!force && fs.existsSync(targetPath) && fs.statSync(targetPath).size > 0) {
+        console.log(`  ${asset.name} is already installed: bin/${archiveName(asset.binary)} (add --force to download it again)`);
+        continue;
+      }
       console.log(`Downloading ${asset.name}...`);
       const archivePath = path.join(TMP_DIR, asset.archive);
       if (!download(asset.url, archivePath)) {
@@ -168,7 +174,6 @@ function main() {
       const binary = findBinary(extractDir, archiveName(asset.binary));
       if (!binary) fail(`${archiveName(asset.binary)} was not found inside the ${asset.name} archive.`);
 
-      const targetPath = path.join(BIN_DIR, archiveName(asset.binary));
       fs.copyFileSync(binary, targetPath);
       if (!IS_WINDOWS) fs.chmodSync(targetPath, 0o755);
 
@@ -192,10 +197,11 @@ function main() {
   }
 
   console.log('');
-  console.log('Binaries are ready. Start the server with "npm start" (or "npm run start-hidden" on Windows).');
   if (IS_WINDOWS) {
-    console.log('NDI output on Windows uses RTMP2NDI from the NDI Starter Pack. See README.md.');
+    console.log('Binaries are ready. For the full one-click Windows setup, double-click scripts\\Install-Windows.cmd.');
+    console.log('NDI output on Windows uses RTMP2NDI from the NDI Starter Pack ("npm run setup-ndi"). See README.md.');
   } else {
+    console.log('Binaries are ready. Start the server with "npm start".');
     console.log('NDI output also needs the NDI runtime on this machine. See README.md.');
   }
 }
