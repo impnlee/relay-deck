@@ -1,0 +1,35 @@
+name: Release package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Build the release zip
+        run: |
+          TAG="${{ github.event.release.tag_name }}"
+          git archive --format=zip --prefix="relay-deck-${TAG}/" -o "relay-deck-${TAG}.zip" HEAD
+          sha256sum "relay-deck-${TAG}.zip" > "relay-deck-${TAG}.zip.sha256"
+          cp scripts/install.sh relay-deck-install.sh
+
+      - name: Attach files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            "relay-deck-${TAG}.zip" \
+            "relay-deck-${TAG}.zip.sha256" \
+            "relay-deck-install.sh" \
+            --clobber
