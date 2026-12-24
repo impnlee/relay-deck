@@ -92,11 +92,14 @@ const els = {
   serverPortNotice: $('server-port-notice'),
   serverPortNoticeText: $('server-port-notice-text'),
   restartServerBtn: $('restart-server-btn'),
+  restartAppBtn: $('restart-app-btn'),
+  serviceStatus: $('service-status'),
   autostartSwitch: $('autostart-enabled'),
   autostartStatus: $('autostart-status'),
   serverNote: $('server-note'),
   rebootBtn: $('reboot-btn'),
   rebootNotice: $('reboot-notice'),
+  rebootNoticeText: $('reboot-notice-text'),
   ndiRuntimeText: $('ndi-runtime-text'),
   ndiRuntimeLink: $('ndi-runtime-link'),
   publicHost: $('public-host'),
@@ -535,12 +538,21 @@ function render(state) {
   els.restartServerBtn.hidden = !(showRestartButton && !restartingServer);
   els.restartServerBtn.disabled = restartingServer;
   els.restartServerBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
+  if (els.restartAppBtn) {
+    els.restartAppBtn.disabled = restartingServer || rebootBusy;
+    els.restartAppBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
+  }
 
-  // Server controls: autostart at boot and reboot.
+  // Server controls: autostart at boot, Windows service and reboot.
   const autostart = state.autostart || null;
+  const managedByService = Boolean(autostart && autostart.managedBy === 'service');
   els.autostartSwitch.checked = Boolean(autostart && autostart.enabled);
-  els.autostartSwitch.disabled = autostartBusy || rebootBusy || !autostart || (!autostart.supported && !autostart.enabled);
-  if (!autostart || !autostart.supported || autostart.needsSetup) {
+  els.autostartSwitch.disabled = autostartBusy || rebootBusy || !autostart || managedByService || (!autostart.supported && !autostart.enabled);
+  if (managedByService) {
+    els.autostartStatus.textContent = autostart.enabled
+      ? 'Started by the Windows service at boot.'
+      : 'The Windows service is installed but stopped.';
+  } else if (!autostart || !autostart.supported || autostart.needsSetup) {
     els.autostartStatus.textContent = '';
   } else if (autostartBusy) {
     els.autostartStatus.textContent = 'Changing autostart…';
@@ -564,7 +576,7 @@ function render(state) {
     serverNote =
       autostart.platform === 'windows'
         ? 'Autostart is not set up yet. The launcher script scripts/start-hidden.vbs is missing. Run "npm run setup" again.'
-        : 'Autostart is not set up on this server yet. Run "bash scripts/install-autostart.sh" once on the server, then reload this page.';
+        : 'Autostart is not set up on this server yet. It needs the systemd unit /etc/systemd/system/relay-deck.service and the sudo rule /etc/sudoers.d/relay-deck on the server.';
   } else if (autostart && autostart.hint && (autostartBusy || autostart.enabled || state.config.serverPort === dashboardPort)) {
     serverNote = autostart.hint;
   } else if (autostart && state.config.serverPort !== dashboardPort) {
@@ -575,11 +587,32 @@ function render(state) {
     serverNote = 'The dashboard is on the saved server port. To change it, set a new port above and apply.';
   }
   els.serverNote.textContent = serverNote;
+  const service = state.service || null;
+  let serviceText = '';
+  if (service && service.supported) {
+    if (service.serviceMode) serviceText = 'Running as the Windows service. It starts at boot, before sign-in.';
+    else if (service.installed && service.running) serviceText = 'The Windows service is installed and running.';
+    else if (service.installed) serviceText = 'The Windows service is installed and stopped. Start it with "node cli.js service start".';
+    else serviceText = 'Windows service: not installed. To start at boot without sign-in, run "node cli.js service install".';
+  }
+  if (els.serviceStatus) {
+    els.serviceStatus.hidden = !serviceText;
+    els.serviceStatus.textContent = serviceText;
+  }
   const rebootInfo = state.reboot || null;
   const rebootAvailable = Boolean(rebootInfo && rebootInfo.allowed);
   const autostartOn = Boolean(autostart && autostart.enabled);
   // The reboot button stays hidden unless autostart is on, so a reboot always brings the relay back.
   els.rebootNotice.hidden = !rebootAvailable || !autostartOn;
+  if (els.rebootNoticeText) {
+    if (autostartOn && managedByService) {
+      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the computer is back. Autostart is on through the Windows service, so impnlee Relay Deck starts again at boot.';
+    } else if (autostartOn && autostart && autostart.platform === 'windows') {
+      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the computer is back. Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows.';
+    } else {
+      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.';
+    }
+  }
   els.rebootBtn.disabled = rebootBusy || autostartBusy || restartingServer;
   els.rebootBtn.textContent = rebootBusy ? 'Rebooting…' : 'Reboot server';
   if (rebootInfo && !rebootInfo.allowed && (!autostart || autostart.supported) && rebootInfo.reason && rebootInfo.reason !== serverNote) {
@@ -602,8 +635,8 @@ async function refreshServerControls() {
     if (!response.ok) return;
     const payload = await response.json();
     if (!lastState) return;
-    const changed = JSON.stringify([payload.autostart, payload.reboot]) !== JSON.stringify([lastState.autostart, lastState.reboot]);
-    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot };
+    const changed = JSON.stringify([payload.autostart, payload.reboot, payload.service]) !== JSON.stringify([lastState.autostart, lastState.reboot, lastState.service]);
+    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot, service: payload.service };
     if (changed) render(lastState);
   } catch {
     // The next poll reports the connection loss.
@@ -743,15 +776,19 @@ async function restartServer() {
     payload = { ok: true, toPort: targetPort };
   }
 
+  // Give the old process time to close its port, so the health check cannot reach it.
+  await new Promise((resolve) => setTimeout(resolve, 800));
   const target = new URL(window.location.href);
   target.port = String(payload.toPort || targetPort);
   target.pathname = '/';
   target.search = '';
   target.hash = '';
-  const ready = await waitForServer(target.origin, 30000);
+  const ready = await waitForServer(target.origin, 45000);
   if (ready) {
     window.location.replace(target.toString());
   } else {
+    restartingServer = false;
+    if (lastState) render(lastState);
     els.serverPortNoticeText.textContent = `impnlee Relay Deck did not answer on port ${target.port}. Open ${target.origin} manually, or check run/relay.log.`;
     showToast(`Could not reach the dashboard on port ${target.port}.`, 'error', 8000);
   }
@@ -787,8 +824,11 @@ async function rebootServer() {
   if (rebootBusy) return;
   const autostartOn = Boolean(lastState?.autostart?.enabled);
   const isWindows = lastState?.autostart?.platform === 'windows';
+  const serviceManaged = lastState?.autostart?.managedBy === 'service';
   let message;
-  if (autostartOn && isWindows) {
+  if (autostartOn && serviceManaged) {
+    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is on through the Windows service, so impnlee Relay Deck starts again at boot.';
+  } else if (autostartOn && isWindows) {
     message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows.';
   } else if (autostartOn) {
     message = 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.';
@@ -937,6 +977,7 @@ function bindEvents() {
   els.discardBtn.addEventListener('click', discardChanges);
   els.ndiRetry.addEventListener('click', retryNdi);
   els.restartServerBtn.addEventListener('click', restartServer);
+  if (els.restartAppBtn) els.restartAppBtn.addEventListener('click', restartServer);
   els.autostartSwitch.addEventListener('change', toggleAutostart);
   els.rebootBtn.addEventListener('click', rebootServer);
   els.themeBtn.addEventListener('click', toggleTheme);

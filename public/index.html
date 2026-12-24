@@ -410,7 +410,7 @@
                 <span class="output-glyph" aria-hidden="true">S</span>
                 <div>
                   <h3 id="server-title">Server</h3>
-                  <p class="output-sub">Autostart at boot and reboot</p>
+                  <p class="output-sub">Autostart at boot, restart and reboot</p>
                 </div>
               </div>
             </div>
@@ -428,11 +428,15 @@
                   </div>
                 </div>
               </div>
-              <p class="hint">On Windows, autostart uses a shortcut in the Startup folder and starts when you sign in. On Linux with systemd, it uses the service <code>relay-deck.service</code>. In a terminal: <code>node cli.js autostart on</code>, <code>node cli.js autostart off</code>, <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js reboot --yes</code>.</p>
+              <p class="hint" id="service-status" hidden></p>
+              <div class="notice-actions">
+                <button type="button" class="btn btn-small" id="restart-app-btn">Restart impnlee Relay Deck</button>
+              </div>
+              <p class="hint">On Windows, autostart uses a shortcut in the Startup folder and starts when you sign in. To start at boot without sign-in and to control it from Services, install the Windows service: <code>node cli.js service install</code>. On Linux with systemd, autostart uses the service <code>relay-deck.service</code>. In a terminal: <code>node cli.js autostart on</code>, <code>node cli.js autostart off</code>, <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js service restart</code>, <code>node cli.js reboot --yes</code>.</p>
               <p class="hint" id="server-note"></p>
               <div class="notice notice-warn" id="reboot-notice" hidden>
                 <strong>Reboot the server</strong>
-                <p>The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.</p>
+                <p id="reboot-notice-text">The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.</p>
                 <div class="notice-actions">
                   <button type="button" class="btn btn-small" id="reboot-btn">Reboot server</button>
                 </div>

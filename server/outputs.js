@@ -124,7 +124,7 @@ export class OutputManager {
 
     let child;
     try {
-      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env, windowsHide: true });
     } catch (error) {
       proc.spawnError = error.message;
       proc.exited = true;
@@ -241,19 +241,25 @@ export class OutputManager {
 
   _spawnWebrtc(activePath, rtmpPort, key) {
     if (!this.ffmpegAvailable) return;
+    // Low-latency audio converter: no input buffer, small probe, live RTMP,
+    // low-delay Opus and no interleave wait on the local RTSP output.
     const args = [
       '-hide_banner',
       '-loglevel', 'error',
       '-nostdin',
-      '-analyzeduration', '1000000',
-      '-probesize', '1000000',
       '-fflags', 'nobuffer',
+      '-analyzeduration', '500000',
+      '-probesize', '500000',
+      '-rtmp_buffer', '0',
+      '-rtmp_live', 'live',
       '-i', `${localRtmp(rtmpPort)}/${activePath}`,
       '-c:v', 'copy',
       '-c:a', 'libopus',
+      '-application', 'lowdelay',
       '-b:a', '96k',
       '-ar', '48000',
       '-ac', '2',
+      '-max_interleave_delta', '0',
       '-f', 'rtsp',
       '-rtsp_transport', 'tcp',
       LOCAL_RTSP,
@@ -278,21 +284,18 @@ export class OutputManager {
     const rtmpPort = config.ports.rtmp;
     const ndiConfig = config.outputs.ndi;
     if (this.windowsNdi) {
+      // Windows NDI uses its own worker: rtmp2ndi.exe plus an FFmpeg forward.
       const result = this.windowsNdi.reconcile({ enabled: ndiConfig.enabled, name: ndiConfig.name, activePath: activePath || '', rtmpPort });
       this.errors.ndi = ndiConfig.enabled ? result.error || null : null;
       this._runtimeCache = { value: result.binaryFound, at: now };
-    }
-    const ndiKey = ndiConfig.enabled && activePath ? `${activePath}\u0000${ndiConfig.name}` : null;
-    const currentNdi = this.procs.ndi;
-
-    if (this.windowsNdi) {
-      // Windows NDI uses its own worker.
-    } else if (currentNdi && (currentNdi.key !== ndiKey || currentNdi.rtmpPort !== rtmpPort)) {
-      this._stop('ndi');
-      this.retry.ndi = { notBefore: 0, failures: 0 };
-      this.errors.ndi = null;
-    }
-    if (!this.windowsNdi) {
+    } else {
+      const ndiKey = ndiConfig.enabled && activePath ? `${activePath}\u0000${ndiConfig.name}` : null;
+      const currentNdi = this.procs.ndi;
+      if (currentNdi && (currentNdi.key !== ndiKey || currentNdi.rtmpPort !== rtmpPort)) {
+        this._stop('ndi');
+        this.retry.ndi = { notBefore: 0, failures: 0 };
+        this.errors.ndi = null;
+      }
       if (!ndiKey) {
         this.retry.ndi = { notBefore: 0, failures: 0 };
         this.errors.ndi = null;
@@ -337,18 +340,26 @@ export class OutputManager {
 
     let error = this.errors.ndi || null;
     if (this.windowsNdi) {
+      // The Windows worker carries the NDI runtime inside rtmp2ndi.exe.
       const win = this.windowsNdi.status();
       error = win.error || null;
+      let winStatus = 'off';
+      if (ndiConfig.enabled) {
+        if (win.alive) winStatus = now - win.startedAt >= 1500 ? 'sending' : 'starting';
+        else if (win.error || this.lastActivePath) winStatus = 'error';
+        else winStatus = 'idle';
+      }
+      const pathTag = this.lastActivePath ? ` ${this.lastActivePath.replace(/\//g, '_')}` : '';
       return {
         ndi: {
           name: ndiConfig.name,
-          status: ndiConfig.enabled ? (ndiAlive ? 'sending' : 'error') : 'off',
+          status: winStatus,
           error: ndiConfig.enabled ? error : null,
           runtimeFound: win.binaryFound,
           binaryFound: win.binaryFound,
-          pid: ndiAlive ? win.pid : null,
-          uptimeSec: ndiAlive && win.startedAt ? Math.floor((now - win.startedAt) / 1000) : 0,
-          appearsAs: `${hostname} (${ndiConfig.name})`,
+          pid: win.alive ? win.pid : null,
+          uptimeSec: win.alive && win.startedAt ? Math.floor((now - win.startedAt) / 1000) : 0,
+          appearsAs: `${hostname} (${ndiConfig.name}${pathTag})`,
         },
         companion: {
           alive: this._isAlive(webRtcProc),
@@ -359,11 +370,7 @@ export class OutputManager {
         },
       };
     }
-    if (this.windowsNdi) {
-      // The Windows worker carries the NDI runtime inside rtmp2ndi.exe. No extra runtime check.
-    } else     if (this.windowsNdi) {
-      // The Windows worker carries the NDI runtime inside rtmp2ndi.exe. No extra runtime check.
-    } else if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !this.runtimeFound() && !ndiAlive) {
+    if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !this.runtimeFound() && !ndiAlive) {
       error = 'NDI runtime was not found. Install the NDI SDK on this machine, then retry.';
     }
 

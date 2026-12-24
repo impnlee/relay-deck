@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const NDI_PORT = 19350;
+const RETRY_MAX_MS = 5000;
 
 export class WindowsNdiSender {
   constructor({ binPath, ffmpegBin, ffmpegAvailable, onLog = () => {} }) {
@@ -17,9 +18,10 @@ export class WindowsNdiSender {
     this.sender = null;
     this.forward = null;
     this.error = null;
-    this.retryAt = 0;
     this.failures = 0;
+    this.retryAt = 0;
     this.currentKey = '';
+    this.want = { name: '', activePath: '', rtmpPort: 0 };
   }
 
   get binaryExists() {
@@ -34,8 +36,12 @@ export class WindowsNdiSender {
     this.retryAt = 0;
   }
 
+  _alive(proc) {
+    return Boolean(proc && !proc.stopping && proc.child && proc.child.exitCode === null && proc.child.signalCode === null);
+  }
+
   status() {
-    const alive = Boolean(this.sender && !this.sender.stopping && this.sender.child.exitCode === null);
+    const alive = this._alive(this.sender);
     return {
       alive,
       pid: alive ? this.sender.pid : null,
@@ -45,7 +51,7 @@ export class WindowsNdiSender {
     };
   }
 
-  _kill(proc, label) {
+  _kill(proc, quiet = true) {
     if (!proc) return;
     proc.stopping = true;
     if (proc.pid) {
@@ -61,12 +67,12 @@ export class WindowsNdiSender {
     } catch {
       // The process already ended.
     }
-    this.onLog(`${label} stopped.`);
+    if (!quiet) this.onLog('NDI sender stopped.');
   }
 
   stop() {
-    this._kill(this.forward, 'NDI forward');
-    this._kill(this.sender, 'NDI sender');
+    this._kill(this.forward);
+    this._kill(this.sender);
     this.forward = null;
     this.sender = null;
   }
@@ -77,65 +83,123 @@ export class WindowsNdiSender {
       child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
       this.error = `Could not start ${label}: ${error.message}`;
+      this.onLog(this.error);
       return null;
     }
-    const proc = { child, pid: child.pid || null, startedAt: Date.now(), stopping: false };
-    child.stderr?.on('data', (chunk) => {
-      const line = String(chunk).trim();
-      if (line && /error|failed|denied|cannot|unable|invalid|not found/i.test(line)) {
-        this.error = line.slice(0, 240);
-        this.onLog(`${label}: ${this.error}`);
+    const proc = { child, pid: child.pid || null, startedAt: Date.now(), stopping: false, lastError: null };
+    const onText = (chunk) => {
+      const text = String(chunk).trim();
+      if (!text) return;
+      if (/error|failed|denied|cannot|unable|invalid|not found|refused/i.test(text)) {
+        proc.lastError = text.slice(0, 240);
+        this.onLog(`${label}: ${proc.lastError}`);
       }
-    });
+    };
+    child.stdout?.on('data', onText);
+    child.stderr?.on('data', onText);
     child.once('error', (error) => {
       proc.stopping = true;
-      this.error = `Could not start ${label}: ${error.message}`;
-      this.onLog(this.error);
+      proc.lastError = `${label} could not start: ${error.message}`;
+      this.onLog(proc.lastError);
     });
     child.once('close', (code) => {
       if (proc.stopping) return;
-      this.error = `${label} stopped (exit code ${code ?? 'unknown'}).`;
-      this.onLog(this.error);
+      if (this.sender === proc) this.sender = null;
+      if (this.forward === proc) this.forward = null;
+      const detail = proc.lastError || `${label} stopped (exit code ${code ?? 'unknown'}).`;
+      this.onLog(detail);
       this.failures += 1;
-      this.retryAt = Date.now() + Math.min(15000, 1500 * 2 ** Math.min(this.failures - 1, 3));
+      const delay = Math.min(RETRY_MAX_MS, 1000 * 2 ** Math.min(this.failures - 1, 2));
+      this.retryAt = Date.now() + delay;
+      // A forward that fails once can be rtmp2ndi still opening its port. Show
+      // the error after a second failure, or at once when the sender itself stops.
+      if (this.failures >= 2 || !this._alive(this.sender)) this.error = detail;
     });
     return proc;
   }
 
+  _startSender() {
+    // Low-latency RTMP server: NDI delay 0 ms (the default). The FFmpeg copy
+    // below keeps the original video and audio timestamps.
+    this.sender = this._spawn(this.binPath, ['--port', String(NDI_PORT), '--delay', '0'], 'NDI sender (rtmp2ndi)');
+  }
+
+  _startForward() {
+    if (!this.ffmpegAvailable) {
+      this.error = 'FFmpeg is missing, so impnlee Relay Deck cannot send the stream to the NDI sender.';
+      return;
+    }
+    const { name, activePath, rtmpPort } = this.want;
+    const pathTag = activePath.replace(/\//g, '_');
+    const streamKey = `${name} ${pathTag}`;
+    const input = `rtmp://127.0.0.1:${rtmpPort}/${activePath}`;
+    const output = `rtmp://127.0.0.1:${NDI_PORT}/live/${streamKey}`;
+    // Low-latency copy: no input buffer, small probe, live RTMP, no Nagle delay.
+    const args = [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-nostdin',
+      '-fflags', 'nobuffer',
+      '-analyzeduration', '500000',
+      '-probesize', '500000',
+      '-rtmp_buffer', '0',
+      '-rtmp_live', 'live',
+      '-i', input,
+      '-c', 'copy',
+      '-f', 'flv',
+      '-flvflags', 'no_duration_filesize',
+      '-tcp_nodelay', '1',
+      output,
+    ];
+    this.forward = this._spawn(this.ffmpegBin, args, 'NDI forward');
+  }
+
   /**
    * Starts, stops or restarts the sender so it matches the NDI config and the active path.
+   * Called again from the server poll loop, so a dead forward or sender restarts by itself.
    */
   reconcile({ enabled, name, activePath, rtmpPort }) {
     const wanted = enabled && activePath ? `${name}\u0000${activePath}\u0000${rtmpPort}` : '';
-    if (wanted === this.currentKey) return { error: this.error || null, binaryFound: this.binaryExists };
+    this.want = { name, activePath: activePath || '', rtmpPort };
+    if (wanted !== this.currentKey) {
+      this.stop();
+      this.currentKey = wanted;
+      this.error = null;
+      this.failures = 0;
+      this.retryAt = 0;
+    }
 
-    this.stop();
-    this.currentKey = wanted;
-    this.error = null;
-    this.failures = 0;
-    this.retryAt = 0;
-    const result = (binaryFound) => ({
-      error: this.error || null,
-      binaryFound,
-    });
-    if (!wanted) return result(this.binaryExists);
+    const result = () => ({ error: this.error || null, binaryFound: this.binaryExists });
+    if (!wanted) return result();
     if (!this.binaryExists) {
       this.error = `The NDI sender rtmp2ndi.exe is missing at ${this.binPath}. Run "npm run setup-ndi" once, or set RTMP2NDI_PATH.`;
-      return result(false);
+      return result();
     }
+    if (Date.now() < this.retryAt) return result();
 
-    const pathTag = activePath.replace(/\//g, '_');
-    const streamKey = `${name} ${pathTag}`;
-    this.sender = this._spawn(this.binPath, ['--port', String(NDI_PORT), '--delay', '0'], 'NDI sender (rtmp2ndi)');
-    if (!this.sender) return result(true);
-    if (this.ffmpegAvailable) {
-      const url = `rtmp://127.0.0.1:${NDI_PORT}/live/${streamKey}`;
-      const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-fflags', 'nobuffer', '-i', `rtmp://127.0.0.1:${rtmpPort}/${activePath}`, '-c', 'copy', '-f', 'flv', url];
-      this.forward = this._spawn(this.ffmpegBin, args, 'NDI forward');
-    } else {
-      this.error = 'FFmpeg is missing, so impnlee Relay Deck cannot send the stream to the NDI sender.';
+    const senderAlive = this._alive(this.sender);
+    const forwardAlive = this._alive(this.forward);
+    if (senderAlive && forwardAlive) {
+      this.error = null;
+      this.failures = 0;
+      return result();
     }
-    this.onLog(`NDI sender started with source name "${name}" (port ${NDI_PORT}).`);
-    return result(true);
+    if (senderAlive && !this.ffmpegAvailable) return result();
+
+    if (!senderAlive) {
+      this._kill(this.forward);
+      this.forward = null;
+      this.error = null;
+      this._startSender();
+      if (!this.sender) return result();
+      this._startForward();
+      this.onLog(`NDI sender started with source name "${name}" (port ${NDI_PORT}).`);
+    } else if (!forwardAlive) {
+      // rtmp2ndi is up. The previous forward stopped, for example because the
+      // port was not open yet. Try again.
+      this.forward = null;
+      this._startForward();
+    }
+    return result();
   }
 }

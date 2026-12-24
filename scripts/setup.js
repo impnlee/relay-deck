@@ -45,7 +45,8 @@ const ASSETS_WINDOWS = [
   {
     name: 'FFmpeg 9.1 essentials',
     binary: 'ffmpeg',
-    url: 'https://gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+    // Versioned URL: the checksum stays valid when Gyan publishes a new build.
+    url: 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip',
     sha256: 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
     archive: 'ffmpeg.zip',
   },

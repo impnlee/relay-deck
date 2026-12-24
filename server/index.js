@@ -11,6 +11,7 @@ import { MediaMtx, STREAM_KEY } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
 import { canReboot, getAutostartState, rebootHost, setAutostart } from './host.js';
+import { cleanupServiceChildren, getServiceState, isWindowsServiceMode, restartServiceFromInside } from './service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -53,8 +54,9 @@ function detectLanHost() {
     for (const address of addresses || []) {
       if (address.family !== 'IPv4' || address.internal) continue;
       let score = 0;
-      if (/^(docker|br-|veth|virbr|vmnet|tun|tap|zt|tailscale)/i.test(name)) score += 100;
-      if (/^(eth|enp|ens|eno|en0|wlan|wlp|wl)/i.test(name)) score -= 5;
+      // Windows adapter names are words such as "Ethernet" and "Wi-Fi".
+      if (/^(docker|br-|veth|vethernet|virbr|vmnet|vbox|virtualbox|vmware|hyper-v|wsl|tun|tap|zt|tailscale|isatap|teredo|loopback)/i.test(name)) score += 100;
+      if (/^(eth|enp|ens|eno|en0|wlan|wlp|wl|ethernet|wi-?fi|wireless|local area connection)/i.test(name)) score -= 5;
       if (/^192\.168\./.test(address.address)) score += 1;
       else if (/^10\./.test(address.address)) score += 2;
       else if (/^172\.(1[6-9]|2\d|3[01])\./.test(address.address)) score += 3;
@@ -395,15 +397,14 @@ async function main() {
         if (restarting) throw new HttpError(409, 'impnlee Relay Deck is already restarting.');
         const run = applyChain.then(async () => {
           if (restarting) throw new HttpError(409, 'impnlee Relay Deck is already restarting.');
-          if (config.serverPort === DASHBOARD_PORT) {
-            throw new ConfigError('The server port is already active. No restart is needed.');
-          }
-          if (!(await isTcpPortFree(config.serverPort))) {
-            throw new ConfigError(`TCP port ${config.serverPort} is already in use. Pick another server port.`);
+          const targetPort = config.serverPort;
+          // A same-port restart is allowed: it reloads the server and the outputs.
+          if (targetPort !== DASHBOARD_PORT && !(await isTcpPortFree(targetPort))) {
+            throw new ConfigError(`TCP port ${targetPort} is already in use. Pick another server port.`);
           }
           restarting = true;
           closing = true;
-          return { ok: true, fromPort: DASHBOARD_PORT, toPort: config.serverPort };
+          return { ok: true, fromPort: DASHBOARD_PORT, toPort: targetPort, service: isWindowsServiceMode() };
         });
         applyChain = run.catch(() => {});
         const result = await run;
@@ -431,7 +432,7 @@ async function main() {
       }
 
       if (pathname === '/api/autostart' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo });
+        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo, service: await getServiceState() });
         return;
       }
 
@@ -441,7 +442,7 @@ async function main() {
         if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Send enabled: true or false.');
         const result = await setAutostart({ enabled: body.enabled });
         if (!result.ok) throw new HttpError(400, result.error);
-        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo });
+        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo, service: await getServiceState() });
         return;
       }
 
@@ -530,6 +531,16 @@ async function main() {
   }
 
   async function restartRelay() {
+    if (isWindowsServiceMode()) {
+      // WinSW runs the restart in its own process group, so it survives the
+      // service stop. Stop the engine and the outputs, then exit cleanly.
+      console.log('[relay] Restarting through the Windows service...');
+      if (!restartServiceFromInside()) {
+        console.error('[relay] The Windows service wrapper was not found. Start the service in Services (services.msc) if it stays stopped.');
+      }
+      await stopCore();
+      process.exit(0);
+    }
     console.log(`[relay] Restarting on server port ${config.serverPort}...`);
     await stopCore();
 
@@ -544,6 +555,7 @@ async function main() {
         env,
         detached: true,
         stdio: ['ignore', logFd, logFd],
+        windowsHide: true,
       });
       await new Promise((resolve, reject) => {
         child.once('spawn', resolve);
@@ -564,6 +576,10 @@ async function main() {
   process.on('unhandledRejection', (error) => console.error('[relay] Unhandled rejection:', error));
   process.on('uncaughtException', (error) => console.error('[relay] Uncaught exception:', error));
 
+  // A hard stop of the service can leave MediaMTX or FFmpeg behind. Remove
+  // those stale children first so the engine can bind its ports.
+  if (isWindowsServiceMode()) cleanupServiceChildren();
+
   await engine.start();
   await pollOnce();
   await rebootInfo();
@@ -571,9 +587,10 @@ async function main() {
     rebootInfo().catch(() => {});
   }, 30000).unref();
 
+  // 250 ms keeps the output start close to the feed going live.
   pollTimer = setInterval(() => {
     pollOnce().catch((error) => console.error('[relay] Poll failed:', error.message));
-  }, 500);
+  }, 250);
 
   server.on('error', async (error) => {
     console.error(`[relay] HTTP server error: ${error.message}`);

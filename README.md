@@ -20,7 +20,7 @@ The setup script downloads pinned versions of MediaMTX v1.23.0 and FFmpeg. It ch
 - Windows: `bin/mediamtx.exe` and `bin/ffmpeg.exe` (Gyan.dev FFmpeg essentials, about 120 MB).
 - Linux: `bin/mediamtx`, `bin/ffmpeg` (FFmpeg 6.0.1 static) and `bin/ndistreamer` (ndi-streamer 2.0.1, about 170 MB).
 
-On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output).
+On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output). `node cli.js service install` adds the Windows service; it downloads WinSW v2.12.0 (about 18 MB) to `bin/winsw/` on first use. See [Autostart, restart and reboot](#autostart-restart-and-reboot).
 
 ## Quick start
 
@@ -201,6 +201,14 @@ impnlee Relay Deck is built for low delay: no HLS, no recording, no video transc
 
 The WebRTC player keeps a zero jitter buffer. For the lowest delay, use NDI or WebRTC on the local network, and keep SRT latency at 120 ms.
 
+What impnlee Relay Deck does for low delay:
+
+- MediaMTX runs without HLS, recording, transcoding or a read buffer. It passes RTMP packets to the outputs as they arrive. WebRTC uses UDP only on the local network.
+- The server reconciles outputs every 250 ms, so the NDI sender and the browser audio converter start close to the moment the feed goes live.
+- FFmpeg (the browser audio converter and the Windows NDI forward) runs with `-fflags nobuffer`, a 0.5 s probe (`-analyzeduration 500000 -probesize 500000`), live RTMP (`-rtmp_buffer 0 -rtmp_live live`), no interleave wait (`-max_interleave_delta 0`) and TCP no-delay (`-tcp_nodelay 1`) on the local Windows NDI forward. Video is copied, never re-encoded. Opus uses its low-delay mode (`-application lowdelay`).
+- On Windows, RTMP2NDI runs with `--delay 0` (its default).
+- The browser player uses a zero jitter buffer.
+
 Check it from the terminal:
 
 ```bash
@@ -212,13 +220,37 @@ node cli.js latency --json
 
 The dashboard **Server** card and the CLI can control the machine. Autostart and reboot work on Windows, and on Linux with systemd. The Linux-only systemd installer was removed.
 
-### Windows
+### Windows service (starts at boot, before sign-in)
 
-Windows has no systemd. Autostart uses a shortcut in your Startup folder instead:
+Windows can run impnlee Relay Deck as a real Windows service. It uses [WinSW](https://github.com/winsw/winsw) v2.12.0 as the service wrapper. The wrapper is downloaded on first use to `bin/winsw/impnlee-relay-deck-service.exe` and its checksum is checked.
+
+```bat
+node cli.js service install
+node cli.js service status
+node cli.js service restart
+node cli.js service stop
+node cli.js service start
+node cli.js service uninstall
+```
+
+- **Install**: run `node cli.js service install` in a terminal, or `npm run service -- install`. Windows shows a User Account Control prompt; accept it. The installer writes `bin/winsw/impnlee-relay-deck-service.xml`, installs the service `impnlee-relay-deck` (display name **impnlee Relay Deck**), starts it, and removes the Startup folder shortcut so a second copy does not start at sign-in.
+- **Runs as**: `LocalSystem` (the Windows default). It starts at boot before anyone signs in. The service sets `RELAY_SERVICE=1` for the server.
+- **Restart after a crash**: WinSW restarts the service 5 seconds after a non-zero exit.
+- **Stop cleanly**: on a service stop, WinSW runs `node cli.js stop`, so MediaMTX, FFmpeg and rtmp2ndi stop cleanly. If a hard stop leaves a process behind, the next service start removes leftover `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` from this folder's `bin/` before it starts the engine.
+- **Service logs**: WinSW writes `run/impnlee-relay-deck-service.*.log` (stdout and stderr), rolled at 10 MB with 4 old files.
+- **Controls**: the dashboard **Server** card shows the service state. The **Restart impnlee Relay Deck** button restarts the service when the server runs as the service; it uses WinSW's `restart!` command. From a terminal, use `node cli.js service restart` (or `sc start impnlee-relay-deck` / `sc stop impnlee-relay-deck` from an elevated prompt).
+- **Reboot**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. With the service installed, autostart counts as on, so the reboot button is available and impnlee Relay Deck starts again at boot without sign-in.
+- **Firewall**: allow `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` (and `node.exe` for the dashboard) through Windows Defender Firewall on private networks.
+- **Dashboard address**: use the LAN IP or `http://localhost:<serverPort>` (default 3000). The service uses `data/config.json`, not `PORT` or other shell variables.
+
+### Windows Startup folder shortcut (no service installed)
+
+When no Windows service is installed, autostart uses a shortcut in your Startup folder:
 
 - **Turn on autostart**: the dashboard switch, or `node cli.js autostart on`, writes a shortcut named `impnlee Relay Deck` to `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`. It also adds a Start Menu shortcut with the same name. Both run `wscript.exe //B //Nologo scripts\start-hidden.vbs`, which starts `node server\index.js` with no console window.
 - **Turn off autostart**: the switch, or `node cli.js autostart off`, deletes the Startup shortcut. The Start Menu shortcut stays so you can start the server by hand.
-- **After a reboot or sign-in**: Windows starts impnlee Relay Deck when you sign in to your account. It does not start at the Windows lock screen, before sign-in. That is a Windows limit: the Startup folder runs after sign-in only.
+- **After a reboot or sign-in**: Windows starts impnlee Relay Deck when you sign in to your account. It does not start at the Windows lock screen, before sign-in. The Startup folder runs after sign-in only. Install the Windows service to start at boot without sign-in.
+- **With the service installed**: the autostart switch is locked on and the Startup shortcut is not used. Run `node cli.js service uninstall` to go back to the Startup shortcut.
 - **Reboot computer**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. The button stays hidden until autostart is on, and the confirm text says a reboot without autostart leaves impnlee Relay Deck off until you start it by hand. After a reboot, sign in to Windows so the Startup shortcut starts impnlee Relay Deck again.
 
 ### Linux with systemd
@@ -227,8 +259,10 @@ Autostart and reboot use the systemd unit `relay-deck.service` and the narrow su
 
 ### Dashboard
 
-- **Start impnlee Relay Deck at start**: turns autostart on or off. On Windows it adds or removes the Startup folder shortcut. On Linux it runs `systemctl enable` / `disable relay-deck.service`.
-- **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself on Linux, and when you sign in on Windows. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the machine is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
+- **Start impnlee Relay Deck at start**: turns autostart on or off. On Windows without the service it adds or removes the Startup folder shortcut. With the Windows service installed, the switch is locked on and the line under it says the service starts the server at boot. On Linux it runs `systemctl enable` / `disable relay-deck.service`.
+- **Windows service** line (Windows only): shows if the service is installed, running and if this server runs as the service. When it is not installed, it shows the install command `node cli.js service install`.
+- **Restart impnlee Relay Deck**: stops the engine and outputs, then starts the server again on the saved server port. It works with or without a port change. As a Windows service, it restarts through WinSW (`restart!`). Without the service, it starts a new detached `node server\index.js` and writes to `run/relay.log`. The page waits, then reloads.
+- **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself on Linux, at boot with the Windows service, and when you sign in with the Startup shortcut. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the machine is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
 
 ### CLI
 
@@ -236,15 +270,19 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 
 | Command | What it does |
 | --- | --- |
-| `node cli.js status` | Shows the dashboard address, if the server answers, and the autostart state. |
-| `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. |
+| `node cli.js status` | Shows the dashboard address, if the server answers, the autostart state and the Windows service state. |
+| `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. It works with or without a port change. In the Windows service, it restarts the service. |
 | `node cli.js stop` | Stops impnlee Relay Deck and the engine cleanly. |
 | `node cli.js autostart` | Shows the autostart state. |
-| `node cli.js autostart on` | Turns autostart on. |
+| `node cli.js autostart on` | Turns autostart on (Startup shortcut, or systemd on Linux). |
 | `node cli.js autostart off` | Turns autostart off. |
+| `node cli.js service` | Shows the Windows service state. Same as `node cli.js service status`. |
+| `node cli.js service install` | Downloads WinSW if needed, installs the Windows service `impnlee-relay-deck`, starts it and removes the Startup shortcut. Needs the User Account Control prompt. |
+| `node cli.js service uninstall` | Stops and removes the Windows service. |
+| `node cli.js service start\|stop\|restart` | Controls the Windows service. |
 | `node cli.js reboot` | Asks, then reboots the server. Add `--yes` to skip the question. It refuses when autostart is off, because the relay would stay off after the reboot. |
 
-Add `--json` after `status`, `restart`, `stop`, `autostart` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`).
+Add `--json` after `status`, `restart`, `stop`, `autostart`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
 
 ## Configuration
 
@@ -283,7 +321,7 @@ Applied changes use hot reload. impnlee Relay Deck writes the config file and se
 
 - Changing WebRTC ports, SRT settings, browser output, NDI settings, or the public host keeps the active RTMP ingest connected. Open browser viewers reconnect after WebRTC restarts.
 - Changing the RTMP port moves the RTMP listener without restarting impnlee Relay Deck or MediaMTX. MediaMTX closes the current RTMP connection when its listen port changes. If a feed was live, the dashboard shows a warning with the new DJI Fly address. Update DJI Fly and start the stream again.
-- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart impnlee Relay Deck** button. The button stops impnlee Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on the new port. The restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart impnlee Relay Deck yourself. Until the restart, the current port keeps working.
+- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart impnlee Relay Deck** button. The same button is always in the **Server** card; it also restarts the server on the same port. The button stops impnlee Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on that port. Without the Windows service, the restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart impnlee Relay Deck yourself. Until the restart, the current port keeps working.
 - Changing the NDI name restarts the NDI sender.
 
 Old config files without a `ports` object still load. Missing port values use their defaults.
@@ -334,7 +372,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 ```
 
 - `server/index.js` runs the HTTP server, API and process coordination.
-- `server/host.js` handles autostart and reboot on Windows (Startup folder shortcut) and on Linux with systemd. `server/ndi-windows.js` runs RTMP2NDI for NDI on Windows. `cli.js` is the command line.
+- `server/host.js` handles autostart and reboot on Windows (Windows service or Startup folder shortcut) and on Linux with systemd. `server/service-windows.js` installs and controls the Windows service through WinSW. `server/ndi-windows.js` runs RTMP2NDI and the FFmpeg forward for NDI on Windows. `cli.js` is the command line.
 - `server/mediamtx.js` writes the MediaMTX config, starts the engine, and reads its state through the local control API.
 - `server/outputs.js` manages the NDI sender and the FFmpeg audio converter.
 - `server/state.js` builds the dashboard state from the engine, active ingest path and output processes.
@@ -343,7 +381,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 - `scripts/test-signal.js` sends the test feed on Windows and Linux.
 - `scripts/setup.js` downloads the binaries for the current system. `scripts/setup-ndi.js` adds the Windows NDI sender.
 
-The engine polls about twice per second. The dashboard polls the state once per second.
+The server polls the engine every 250 ms and reconciles the outputs on each poll. The dashboard polls the state once per second.
 
 ## Troubleshooting
 
@@ -357,7 +395,13 @@ Check that the RTMP address uses the server's reachable IP address and the curre
 This is expected. MediaMTX closes the current RTMP connection when the listen port changes. Update DJI Fly with the new RTMP address from the dashboard, then start the stream again. Changes to SRT, WebRTC and NDI settings do not stop the RTMP feed.
 
 **The Restart impnlee Relay Deck button did not reopen the dashboard.**
-Read the message on the page. The saved server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the new address shown in the notice, and check `run/relay.log` for the error.
+Read the message on the page. A new server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the saved address manually and check `run/relay.log` (or `run/impnlee-relay-deck-service.*.log` when it runs as the Windows service) for the error.
+
+**The Windows service does not start, or the dashboard does not answer after `service install`.**
+Run `node cli.js service status`. If it says installed, stopped, start it from Services (`services.msc`) or with `node cli.js service start`. Read `run/impnlee-relay-deck-service.err.log` for the server error. Check that `bin/mediamtx.exe` and `bin/ffmpeg.exe` exist (run `npm run setup`). If the service was installed from a folder that moved later, run `node cli.js service install` again after `service uninstall`. Check that another copy is not already using the ports: with the Startup shortcut still on, the extra copy cannot bind the ports and exits.
+
+**Windows: child windows appear when the server starts hidden.**
+The server starts `mediamtx.exe` and `ffmpeg.exe` hidden. If a console window still shows, update to this version; older versions did not hide child processes on Windows.
 
 **A port change is rejected.**
 Read the message in the dashboard. Invalid server port values and port collisions show under the server port field and in a toast. Ports must be 1024 to 65535. TCP ports must not collide with each other or the server port. UDP ports must not collide with each other. Ports 8554, 9997 and 5353 are reserved. A new port must also be free on the server.
@@ -380,7 +424,7 @@ Run `npm run setup`.
 - No recording, authentication or multi-tenant access. Run it on a trusted LAN only.
 - Tested with H.264 video and AAC audio, which is the DJI Fly RTMP format.
 - Browser playback needs H.264 without B-frames for reliable WebRTC support. DJI Fly's baseline stream meets this.
-- NDI sending needs the NDI runtime, which is not downloaded by the setup script.
+- On Linux, NDI sending needs the NDI runtime, which is not downloaded by the setup script. On Windows, the NDI sender includes its own runtime.
 
 ## Third-party software
 

@@ -133,6 +133,8 @@ export class MediaMtx {
     const child = spawn(this.binPath, [this.configPath], {
       cwd: this.runDir,
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Keeps the MediaMTX console window hidden when the server runs hidden on Windows.
+      windowsHide: true,
     });
     this.child = child;
     this.processStartedAt = new Date();

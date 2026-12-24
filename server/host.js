@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getServiceState } from './service-windows.js';
 
-// Host controls: start at logon and reboot.
-// Linux uses a systemd unit and the narrow sudo rules from scripts/install-autostart.sh.
-// Windows uses the Startup folder and the hidden launcher scripts/start-hidden.vbs.
+// Host controls: start at logon/boot and reboot.
+// Linux uses a systemd unit and the narrow sudo rules from the unit files on the host.
+// Windows uses a Windows service (see server/service-windows.js) or, when no
+// service is installed, the Startup folder shortcut and scripts/start-hidden.vbs.
 // Other systems have no autostart or reboot control.
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -18,7 +20,7 @@ const SYSTEMCTL = '/usr/bin/systemctl';
 const SUDO = '/usr/bin/sudo';
 const SUDOERS_FILE = '/etc/sudoers.d/relay-deck';
 const SERVICE_FILE = `/etc/systemd/system/${SERVICE_NAME}`;
-const INSTALL_HINT = 'Run "bash scripts/install-autostart.sh" once on the server to set up autostart.';
+const INSTALL_HINT = 'Autostart on Linux needs the systemd unit /etc/systemd/system/relay-deck.service and the sudo rule /etc/sudoers.d/relay-deck.';
 const WINDOWS_SCRIPT = path.join(ROOT, 'scripts', 'start-hidden.vbs');
 
 function run(file, args, timeoutMs = 15000, options = {}) {
@@ -43,10 +45,6 @@ export function isRoot() {
 
 function noSystemdMessage() {
   return 'This machine does not use systemd, so autostart is not available.';
-}
-
-function unsupportedMessage() {
-  return 'Autostart and reboot are available on Windows and on Linux with systemd only.';
 }
 
 function hasSudoRule() {
@@ -99,7 +97,7 @@ async function setWindowsShortcut(enabled) {
   }
   const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
   const target = fs.existsSync(wscript) ? wscript : 'wscript.exe';
-  const args = ['//B', '//Nologo', WINDOWS_SCRIPT];
+  const args = ['//B', '//Nologo', `"${WINDOWS_SCRIPT}"`];
   const makeLink = (shortcut, style) => [
     '$ws = New-Object -ComObject WScript.Shell',
     `$s = $ws.CreateShortcut(${JSON.stringify(shortcut)})`,
@@ -125,18 +123,48 @@ async function setWindowsShortcut(enabled) {
   return { ok: true };
 }
 
-function windowsState() {
-  const installed = fs.existsSync(WINDOWS_SCRIPT);
-  const enabled = fs.existsSync(windowsShortcutPath());
-  return {
+/** Removes the Startup folder shortcut. Called when the Windows service is installed. */
+export async function clearWindowsStartupShortcut() {
+  try {
+    const link = windowsShortcutPath();
+    if (fs.existsSync(link)) {
+      fs.rmSync(link, { force: true });
+      return true;
+    }
+  } catch {
+    // Best effort: the service does not use the shortcut.
+  }
+  return false;
+}
+
+async function windowsState() {
+  const launcherFound = fs.existsSync(WINDOWS_SCRIPT);
+  const service = await getServiceState();
+  const base = {
     supported: true,
     platform: 'windows',
-    installed,
-    enabled,
-    canEnable: installed,
-    needsSetup: !installed,
+    installed: launcherFound,
+    canEnable: launcherFound,
+    needsSetup: false,
     reason: '',
-    hint: 'Autostart uses a shortcut in the Startup folder. It starts impnlee Relay Deck when this user signs in to Windows, not at the Windows lock screen. If you reboot from the dashboard, sign in again so it starts.',
+  };
+  if (service.installed) {
+    return {
+      ...base,
+      managedBy: 'service',
+      enabled: true,
+      canEnable: false,
+      hint: service.running
+        ? 'The Windows service starts impnlee Relay Deck at boot, before anyone signs in. To use the Startup shortcut instead, run "node cli.js service uninstall".'
+        : 'The Windows service is installed and starts impnlee Relay Deck at boot. It is stopped now: run "node cli.js service start" or start "impnlee Relay Deck" in Services (services.msc).',
+    };
+  }
+  return {
+    ...base,
+    managedBy: 'startup',
+    enabled: fs.existsSync(windowsShortcutPath()),
+    needsSetup: !launcherFound,
+    hint: 'Autostart uses a shortcut in the Startup folder. It starts impnlee Relay Deck when this user signs in to Windows, not at the Windows lock screen. For start at boot without sign-in, install the Windows service: node cli.js service install',
   };
 }
 
@@ -147,6 +175,7 @@ export async function getAutostartState() {
   const state = {
     supported: false,
     platform: 'other',
+    managedBy: null,
     installed: false,
     enabled: false,
     canEnable: false,
@@ -163,6 +192,7 @@ export async function getAutostartState() {
     return state;
   }
   state.platform = 'systemd';
+  state.managedBy = 'systemd';
   state.supported = true;
   state.installed = fs.existsSync(SERVICE_FILE);
   state.canEnable = isRoot() || hasSudoRule();
@@ -192,7 +222,16 @@ export async function canReboot() {
 }
 
 export async function setAutostart({ enabled }) {
-  if (IS_WINDOWS) return setWindowsShortcut(enabled);
+  if (IS_WINDOWS) {
+    const service = await getServiceState();
+    if (service.installed) {
+      return {
+        ok: false,
+        error: 'The Windows service controls autostart now. Run "node cli.js service uninstall" first to use the Startup folder shortcut.',
+      };
+    }
+    return setWindowsShortcut(enabled);
+  }
   const state = await getAutostartState();
   if (!state.supported) return { ok: false, error: IS_MAC ? state.reason : noSystemdMessage() };
   if (!state.canEnable) {
