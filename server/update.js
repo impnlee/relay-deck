@@ -10,6 +10,62 @@ const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
 // Top-level folders in the install folder that an update must never replace.
 const KEEP_TOP_LEVEL = new Set(['bin', 'data', 'node_modules', 'run', '.git']);
+// Lists the files that the installed version came with. The next update uses it to remove old files.
+const MANIFEST_NAME = '.relay-deck-files.json';
+// Fallback for installs from before the manifest: files the project owns.
+const APP_DIRS = ['server', 'public', 'scripts', '.github'];
+const LEGACY_ROOT_FILES = ['.gitignore', 'README.md', 'THIRD_PARTY_NOTICES.md', 'cli.js', 'package.json'];
+
+function toManifestPath(relative) {
+  return relative.split(path.sep).join('/');
+}
+
+function isSafeRelative(relative) {
+  if (typeof relative !== 'string' || !relative) return false;
+  const parts = relative.replace(/\\/g, '/').split('/');
+  if (parts.some((part) => part === '..' || part === '')) return false;
+  return !/^[A-Za-z]:/.test(relative) && !relative.startsWith('/');
+}
+
+function isProtectedPath(relative) {
+  const parts = relative.split('/');
+  if (parts[0] === MANIFEST_NAME) return true;
+  if (KEEP_TOP_LEVEL.has(parts[0])) return true;
+  return parts.length === 1 && parts[0].endsWith('.log');
+}
+
+function readManifest(root) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(root, MANIFEST_NAME), 'utf8'));
+    if (parsed && Array.isArray(parsed.files)) return parsed.files.filter(isSafeRelative);
+  } catch {
+    // No manifest, or it is damaged. Use the fallback list.
+  }
+  return null;
+}
+
+function listLegacyFiles(root) {
+  const files = [];
+  const walk = (relativeDir) => {
+    const dir = path.join(root, relativeDir);
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(relative);
+      else if (entry.isFile()) files.push(relative);
+    }
+  };
+  for (const dir of APP_DIRS) walk(dir);
+  for (const name of LEGACY_ROOT_FILES) {
+    if (fs.existsSync(path.join(root, name))) files.push(name);
+  }
+  return files;
+}
 
 /** Release feed URL. RELAY_UPDATE_FEED is for tests only. */
 export function updateFeedUrl() {
@@ -125,27 +181,47 @@ export async function downloadAndStageUpdate(release, { timeoutMs = 180000, log 
 }
 
 /**
- * Copies new files over the install folder. data/, bin/, run/, node_modules/
- * and .git/ are never touched, so settings and downloaded binaries stay.
+ * Copies new files over the install folder and removes files that the old
+ * version had but the new version no longer has. data/, bin/, run/,
+ * node_modules/ and .git/ are never touched, so settings and downloaded
+ * binaries stay. On Linux, the executable bit of scripts stays on files that
+ * have it in the new zip or had it before.
  */
 export function applyUpdateFiles(sourceDir, targetDir, { log = () => {} } = {}) {
   const root = path.resolve(targetDir);
+  const previousFiles = readManifest(root) || listLegacyFiles(root);
+  const newFiles = new Set();
   let copied = 0;
 
   const walk = (relativeDir) => {
     const sourcePath = path.join(sourceDir, relativeDir);
     for (const entry of fs.readdirSync(sourcePath, { withFileTypes: true })) {
       const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
-      if (!relativeDir && (KEEP_TOP_LEVEL.has(entry.name) || entry.name.endsWith('.log'))) continue;
+      if (!relativeDir && (KEEP_TOP_LEVEL.has(entry.name) || entry.name === MANIFEST_NAME || entry.name.endsWith('.log'))) continue;
       const from = path.join(sourceDir, relative);
       const to = path.join(root, relative);
       if (entry.isDirectory()) {
         fs.mkdirSync(to, { recursive: true });
         walk(relative);
       } else if (entry.isFile()) {
+        newFiles.add(toManifestPath(relative));
         fs.mkdirSync(path.dirname(to), { recursive: true });
         const tempPath = `${to}.update-tmp`;
         fs.copyFileSync(from, tempPath);
+        if (process.platform !== 'win32') {
+          // Keep the zip mode. A zip without Unix modes must not clear the old executable bit.
+          const sourceMode = fs.statSync(from).mode & 0o777;
+          let targetMode = sourceMode;
+          if (!(sourceMode & 0o111)) {
+            try {
+              const oldMode = fs.statSync(to).mode & 0o777;
+              if (oldMode & 0o111) targetMode = oldMode;
+            } catch {
+              // A new file with no old mode.
+            }
+          }
+          fs.chmodSync(tempPath, targetMode);
+        }
         try {
           fs.renameSync(tempPath, to);
         } catch {
@@ -160,5 +236,45 @@ export function applyUpdateFiles(sourceDir, targetDir, { log = () => {} } = {}) 
 
   walk('');
   log(`Copied ${copied} files.`);
+
+  // Remove files of the old version that are not in the new one.
+  let removed = 0;
+  for (const relative of previousFiles) {
+    if (typeof relative !== 'string' || newFiles.has(relative) || !isSafeRelative(relative) || isProtectedPath(relative)) continue;
+    const target = path.resolve(root, relative);
+    if (target === root || !target.startsWith(root + path.sep)) continue;
+    let stat;
+    try {
+      stat = fs.lstatSync(target);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+    try {
+      fs.unlinkSync(target);
+      removed += 1;
+    } catch {
+      continue;
+    }
+    // Remove folders that are now empty, but never the install folder itself.
+    let dir = path.dirname(target);
+    while (dir !== root && dir.startsWith(root + path.sep)) {
+      try {
+        fs.rmdirSync(dir);
+      } catch {
+        break;
+      }
+      dir = path.dirname(dir);
+    }
+  }
+  if (removed > 0) log(`Removed ${removed} old files.`);
+
+  // Save the file list for the next update. Do this last, after a good copy.
+  try {
+    const manifest = { version: 1, files: [...newFiles].sort() };
+    fs.writeFileSync(path.join(root, MANIFEST_NAME), `${JSON.stringify(manifest, null, 2)}\n`);
+  } catch (error) {
+    log(`Could not save the file list: ${error.message}`);
+  }
   return copied;
 }

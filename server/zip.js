@@ -46,6 +46,7 @@ export function extractZip(buffer, destDir) {
     if (offset + 46 > buffer.length || buffer.readUInt32LE(offset) !== CENTRAL_SIGNATURE) {
       throw new Error('The zip file is not valid: bad central directory entry.');
     }
+    const versionMadeBy = buffer.readUInt16LE(offset + 4);
     const flags = buffer.readUInt16LE(offset + 8);
     const method = buffer.readUInt16LE(offset + 10);
     const compressedSize = buffer.readUInt32LE(offset + 20);
@@ -53,6 +54,7 @@ export function extractZip(buffer, destDir) {
     const nameLength = buffer.readUInt16LE(offset + 28);
     const extraLength = buffer.readUInt16LE(offset + 30);
     const commentLength = buffer.readUInt16LE(offset + 32);
+    const externalAttrs = buffer.readUInt32LE(offset + 38);
     const localOffset = buffer.readUInt32LE(offset + 42);
     const rawName = buffer.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
     offset += 46 + nameLength + extraLength + commentLength;
@@ -86,6 +88,12 @@ export function extractZip(buffer, destDir) {
     if (data.length !== uncompressedSize) throw new Error(`The zip entry ${rawName} has a bad size.`);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, data);
+    // Zip files made on Linux or by git archive store the Unix mode (for example 0755 on install.sh).
+    const madeOnUnix = versionMadeBy >> 8 === 3;
+    const unixMode = (externalAttrs >>> 16) & 0o777;
+    if (madeOnUnix && unixMode && process.platform !== 'win32') {
+      fs.chmodSync(target, unixMode);
+    }
     written.push(relative);
   }
   return written;
