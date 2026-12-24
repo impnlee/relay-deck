@@ -34,6 +34,27 @@ The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. T
 - SRT output on, UDP port 8890, 120 ms latency.
 - NDI output off.
 
+## Releases
+
+Each GitHub release includes these files:
+
+- `relay-deck-<tag>.zip`: the full project, including the installer.
+- `relay-deck-<tag>.zip.sha256`: the checksum of the zip file.
+- `relay-deck-install.sh`: the installer script.
+
+The release workflow (`.github/workflows/release.yml`) builds these files when a release is published.
+
+To install from the zip:
+
+```bash
+unzip relay-deck-v1.0.0.zip
+cd relay-deck-v1.0.0
+bash scripts/install.sh
+npm start
+```
+
+The installer checks Node.js 20 or newer, runs `npm run setup` to download the binaries, and prints the start command. It does not install the NDI runtime. You can give it a target directory: `bash scripts/install.sh /opt/relay-deck`.
+
 ## Connect DJI Fly
 
 1. Connect the drone controller and the Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
