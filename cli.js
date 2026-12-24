@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './server/config.js';
-import { canReboot, getAutostartState, isSystemdHost, rebootHost, setAutostart } from './server/host.js';
+import { canReboot, getAutostartState, installHint, rebootHost, setAutostart } from './server/host.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
 const CONFIG_FILE = path.resolve(process.env.CONFIG_FILE || path.join(ROOT, 'data', 'config.json'));
@@ -19,9 +19,9 @@ Commands:
   restart             Restart impnlee Relay Deck on the saved server port.
   stop                Stop impnlee Relay Deck.
   latency             Check the settings that add delay to the streams.
-  autostart           Show if impnlee Relay Deck starts at boot.
-  autostart on|off    Turn autostart at boot on or off.
-  reboot              Reboot the server (asks for a password if needed).
+  autostart           Show if impnlee Relay Deck starts again after a restart.
+  autostart on|off    Turn autostart on or off.
+  reboot              Reboot the computer. Asks first.
   help                Show this help.
 
 Options:
@@ -63,9 +63,11 @@ function printAutostart(state) {
     return;
   }
   const label = state.enabled ? 'on' : 'off';
-  console.log(`Autostart: ${label} (systemd unit ${'relay-deck.service'})`);
-  if (state.needsSetup) {
-    console.log('Setup needed: run "bash scripts/install-autostart.sh" once on the server.');
+  const where = state.platform === 'windows' ? 'Startup folder shortcut' : `systemd unit ${'relay-deck.service'}`;
+  console.log(`Autostart: ${label} (${where})`);
+  if (state.hint) console.log(state.hint);
+  if (state.needsSetup && state.platform !== 'windows') {
+    console.log(`Setup needed: ${installHint()}`);
   }
 }
 
@@ -193,7 +195,8 @@ async function cmdAutostart(arg, asJson) {
     console.error(result.error);
     return 1;
   }
-  console.log(`Autostart is ${arg}. impnlee Relay Deck will ${arg === 'on' ? '' : 'not '}start when the server boots.`);
+  const when = state.platform === 'windows' ? 'starts when you sign in to Windows' : 'starts when the server boots';
+  console.log(`Autostart is ${arg}. impnlee Relay Deck ${arg === 'on' ? when : `does not ${when}`}.`);
   return 0;
 }
 
@@ -206,8 +209,9 @@ async function ask(question) {
 }
 
 async function cmdReboot(args, asJson) {
-  if (!isSystemdHost()) {
-    console.error('This machine does not use systemd, so the reboot command is not available.');
+  const check = await canReboot();
+  if (!check.allowed) {
+    console.error(check.reason);
     return 1;
   }
   const autostart = await getAutostartState();
@@ -215,18 +219,22 @@ async function cmdReboot(args, asJson) {
     console.error('Autostart is off. A reboot would leave impnlee Relay Deck off. Run "node cli.js autostart on" first.');
     return 1;
   }
-  const confirmed = args.includes('--yes') || (await ask('Reboot the server now? Autostart is on, so impnlee Relay Deck starts again by itself. [y/N] '));
+  const question =
+    autostart.platform === 'windows'
+      ? 'Reboot the computer now? Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows. [y/N] '
+      : 'Reboot the server now? Autostart is on, so impnlee Relay Deck starts again by itself. [y/N] ';
+  const confirmed = args.includes('--yes') || (await ask(question));
   if (!confirmed) {
     if (!args.includes('--yes')) console.error('Reboot cancelled. Add --yes to skip the question.');
     return 1;
   }
   const result = await rebootHost();
   if (!result.ok) {
-    console.error(result.error || 'Reboot failed. Run "sudo systemctl reboot", or add the sudo rule with scripts/install-autostart.sh.');
+    console.error(result.error || 'Reboot failed. On Windows, run "shutdown /r /t 5" from a terminal.');
     return 1;
   }
   if (asJson) console.log(JSON.stringify({ ok: true, rebooting: true }));
-  else console.log('Reboot started. The dashboard goes offline now.');
+  else console.log(autostart.platform === 'windows' ? 'Reboot started. Sign in to Windows again to start impnlee Relay Deck.' : 'Reboot started. The dashboard goes offline now.');
   return 0;
 }
 

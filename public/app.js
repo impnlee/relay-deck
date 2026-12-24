@@ -97,6 +97,8 @@ const els = {
   serverNote: $('server-note'),
   rebootBtn: $('reboot-btn'),
   rebootNotice: $('reboot-notice'),
+  ndiRuntimeText: $('ndi-runtime-text'),
+  ndiRuntimeLink: $('ndi-runtime-link'),
   publicHost: $('public-host'),
   addressSummary: $('address-summary'),
   detectedHost: $('detected-host'),
@@ -441,6 +443,13 @@ function render(state) {
   els.ndiError.hidden = !ndiErrorText;
   els.ndiErrorText.textContent = ndiErrorText || '';
   els.ndiErrorLink.hidden = !/NDI runtime/i.test(ndiErrorText || '');
+  const windowsNdi = state.app?.platform === 'win32';
+  if (els.ndiRuntimeText && els.ndiRuntimeLink) {
+    els.ndiRuntimeText.textContent = windowsNdi
+      ? 'The Windows NDI sender rtmp2ndi.exe is missing. Run "npm run setup-ndi" once in the install folder, or set RTMP2NDI_PATH.'
+      : 'Install the NDI SDK on this machine to send NDI. The sender starts when the feed is live and the runtime is found.';
+    els.ndiRuntimeLink.hidden = windowsNdi;
+  }
   els.ndiRuntimeNote.hidden = !(ndi.enabled && !ndi.runtimeFound && !ndiErrorText);
 
   // SRT status.
@@ -536,9 +545,15 @@ function render(state) {
   } else if (autostartBusy) {
     els.autostartStatus.textContent = 'Changing autostart…';
   } else {
-    els.autostartStatus.textContent = autostart.enabled
-      ? 'impnlee Relay Deck starts when the server boots.'
-      : 'impnlee Relay Deck does not start when the server boots.';
+    if (autostart.platform === 'windows') {
+      els.autostartStatus.textContent = autostart.enabled
+        ? 'impnlee Relay Deck starts when you sign in to Windows.'
+        : 'impnlee Relay Deck does not start when you sign in to Windows.';
+    } else {
+      els.autostartStatus.textContent = autostart.enabled
+        ? 'impnlee Relay Deck starts when the server boots.'
+        : 'impnlee Relay Deck does not start when the server boots.';
+    }
   }
   let serverNote;
   if (rebootBusy) {
@@ -546,7 +561,12 @@ function render(state) {
   } else if (autostart && !autostart.supported) {
     serverNote = autostart.reason;
   } else if (autostart && autostart.needsSetup) {
-    serverNote = 'Autostart is not set up on this server yet. Run "bash scripts/install-autostart.sh" once on the server, then reload this page.';
+    serverNote =
+      autostart.platform === 'windows'
+        ? 'Autostart is not set up yet. The launcher script scripts/start-hidden.vbs is missing. Run "npm run setup" again.'
+        : 'Autostart is not set up on this server yet. Run "bash scripts/install-autostart.sh" once on the server, then reload this page.';
+  } else if (autostart && autostart.hint && (autostartBusy || autostart.enabled || state.config.serverPort === dashboardPort)) {
+    serverNote = autostart.hint;
   } else if (autostart && state.config.serverPort !== dashboardPort) {
     serverNote = savedPortPending
       ? 'The saved server port is not active yet. Use the Restart impnlee Relay Deck button above, or run "node cli.js restart".'
@@ -766,9 +786,17 @@ async function toggleAutostart() {
 async function rebootServer() {
   if (rebootBusy) return;
   const autostartOn = Boolean(lastState?.autostart?.enabled);
-  const message = autostartOn
-    ? 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.'
-    : 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
+  const isWindows = lastState?.autostart?.platform === 'windows';
+  let message;
+  if (autostartOn && isWindows) {
+    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows.';
+  } else if (autostartOn) {
+    message = 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.';
+  } else if (isWindows) {
+    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
+  } else {
+    message = 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
+  }
   const ok = window.confirm(message);
   if (!ok) return;
   rebootBusy = true;

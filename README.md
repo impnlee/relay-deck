@@ -10,14 +10,30 @@ impnlee Relay Deck is a small Node.js server and dashboard. It wraps [MediaMTX](
 
 ## Requirements
 
-- Linux x86_64 for the automatic setup (Ubuntu 22.04 or newer is a good fit).
+- Windows 10 or 11 x86_64, or Linux x86_64 (Ubuntu 22.04 or newer is a good fit).
 - Node.js 20 or newer.
-- `curl`, `tar` and `xz` for the setup script.
-- The **NDI runtime** for NDI output only. It is licensed separately by Vizrt NDI AB. See [NDI output](#ndi-output).
+- `curl` and `tar` for the setup script. On Windows it falls back to PowerShell when `curl` is missing.
+- For NDI on Linux only: the **NDI runtime**. It is licensed separately by Vizrt NDI AB. On Windows the NDI sender carries its own runtime.
 
-The setup script downloads pinned versions of MediaMTX v1.23.0, ndi-streamer 2.0.1 and FFmpeg 6.0.1 static. It checks each SHA-256 checksum and installs them in `bin/`. Expect about 170 MB of binaries.
+The setup script downloads pinned versions of MediaMTX v1.23.0 and FFmpeg. It checks each SHA-256 checksum and installs them in `bin/`:
+
+- Windows: `bin/mediamtx.exe` and `bin/ffmpeg.exe` (Gyan.dev FFmpeg essentials, about 120 MB).
+- Linux: `bin/mediamtx`, `bin/ffmpeg` (FFmpeg 6.0.1 static) and `bin/ndistreamer` (ndi-streamer 2.0.1, about 170 MB).
+
+On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output).
 
 ## Quick start
+
+On Windows (Command Prompt or PowerShell):
+
+```bat
+npm run setup
+npm start
+```
+
+Or start with no console window: `npm run start-hidden`, or double-click `scripts\start-relay.cmd`.
+
+On Linux:
 
 ```bash
 npm run setup
@@ -53,7 +69,7 @@ bash scripts/install.sh
 npm start
 ```
 
-The installer checks Node.js 20 or newer, runs `npm run setup` to download the binaries, and prints the start command. It does not install the NDI runtime. You can give it a target directory: `bash scripts/install.sh /opt/relay-deck`.
+The installer checks Node.js 20 or newer, runs `npm run setup` to download the binaries, and prints the start command. It is for Linux. On Windows, unzip the file, open the folder in Command Prompt or PowerShell, and run `npm run setup`, then `npm run setup-ndi` for NDI and `npm start` (or `npm run start-hidden`). You can give the Linux installer a target directory: `bash scripts/install.sh /opt/relay-deck`.
 
 ## Connect DJI Fly
 
@@ -138,9 +154,19 @@ Change the RTMP, WebRTC and SRT ports and the server port in the dashboard. The 
 
 Open the ports you use in the server firewall. Audio converter traffic stays on localhost.
 
-## NDI runtime
+## NDI output on Windows
 
-NDI output needs the NDI runtime (`libndi.so`) on the impnlee Relay Deck server. The runtime comes with the NDI SDK or NDI Tools. It is not included in this project.
+On Windows, NDI uses **RTMP2NDI** (NDI Starter Pack) as the sender. It is a small RTMP server that sends the stream as NDI.
+
+1. Run `npm run setup-ndi` once in the install folder. It downloads RTMP2NDI v0.2, checks the SHA-256 checksum, and unpacks `bin/rtmp2ndi/rtmp2ndi.exe` with its DLLs. It includes the NDI runtime, so no NDI SDK is needed.
+2. Turn on **NDI** in the dashboard, set the source name, and click **Apply changes**.
+3. In vMix, choose **Add Input → NDI / OMT**.
+
+impnlee Relay Deck starts `rtmp2ndi.exe` on local port 19350 when the feed is live, then forwards the feed to it with FFmpeg copy. RTMP2NDI names the NDI source after its stream key, so vMix lists it as `<computer name> (<source name> <path>)`, for example `relay (DJI Drone live_drone)`. The sender stops when the feed ends or NDI is turned off. Use **Retry NDI** if the sender stops. Set `RTMP2NDI_PATH` to use a different `rtmp2ndi.exe`. Allow `rtmp2ndi.exe` and `mediamtx.exe` through Windows Defender Firewall on private networks so vMix can find the source.
+
+## NDI runtime on Linux
+
+NDI output on Linux needs the NDI runtime (`libndi.so`) on the server. The runtime comes with the NDI SDK or NDI Tools. It is not included in this project.
 
 Download the NDI SDK for Linux from <https://ndi.video/for-developers/ndi-sdk/download/>. Then do one of these:
 
@@ -184,24 +210,25 @@ node cli.js latency --json
 
 ## Autostart, restart and reboot
 
-The dashboard **Server** card and the CLI can control the machine. Both need a Linux server with systemd (Ubuntu).
+The dashboard **Server** card and the CLI can control the machine. Autostart and reboot work on Windows, and on Linux with systemd. The Linux-only systemd installer was removed.
 
-### One-time setup
+### Windows
 
-Run this once on the server to write the systemd service `relay-deck.service` and the small sudo rules (only for `systemctl enable/disable relay-deck.service` and `systemctl reboot`):
+Windows has no systemd. Autostart uses a shortcut in your Startup folder instead:
 
-```bash
-sudo bash scripts/install-autostart.sh
-```
+- **Turn on autostart**: the dashboard switch, or `node cli.js autostart on`, writes a shortcut named `impnlee Relay Deck` to `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`. It also adds a Start Menu shortcut with the same name. Both run `wscript.exe //B //Nologo scripts\start-hidden.vbs`, which starts `node server\index.js` with no console window.
+- **Turn off autostart**: the switch, or `node cli.js autostart off`, deletes the Startup shortcut. The Start Menu shortcut stays so you can start the server by hand.
+- **After a reboot or sign-in**: Windows starts impnlee Relay Deck when you sign in to your account. It does not start at the Windows lock screen, before sign-in. That is a Windows limit: the Startup folder runs after sign-in only.
+- **Reboot computer**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. The button stays hidden until autostart is on, and the confirm text says a reboot without autostart leaves impnlee Relay Deck off until you start it by hand. After a reboot, sign in to Windows so the Startup shortcut starts impnlee Relay Deck again.
 
-Run it from the install folder (for example `cd /opt/relay-deck`). It uses the current folder, the user that called `sudo`, and the current `node` path. Start the service once if the server was started by hand: `sudo systemctl start relay-deck.service`.
+### Linux with systemd
 
-Without this setup, the dashboard shows the reason, and autostart and reboot are not available.
+Autostart and reboot use the systemd unit `relay-deck.service` and the narrow sudo rules in `/etc/sudoers.d/relay-deck`. The old installer `scripts/install-autostart.sh` was removed in v1.4.0. Linux autostart and reboot work only when that unit and sudo rule already exist. On a Linux server without them, the dashboard shows that autostart is not available.
 
 ### Dashboard
 
-- **Start impnlee Relay Deck when the server boots**: the switch turns autostart on or off (`systemctl enable` / `disable relay-deck.service`).
-- **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the server is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
+- **Start impnlee Relay Deck at start**: turns autostart on or off. On Windows it adds or removes the Startup folder shortcut. On Linux it runs `systemctl enable` / `disable relay-deck.service`.
+- **Reboot server**: the button stays hidden until autostart is on. When autostart is on, a reboot brings impnlee Relay Deck back by itself on Linux, and when you sign in on Windows. The button asks for confirmation, then reboots the machine. The stream stops and the dashboard goes offline until the machine is back. Without autostart, a reboot would leave impnlee Relay Deck off. The confirm text says so. The server API (`POST /api/reboot`) also refuses the request when autostart is off and answers HTTP 409.
 
 ### CLI
 
@@ -273,7 +300,8 @@ The generated MediaMTX configuration is `run/mediamtx.yml`. impnlee Relay Deck o
 | `CONFIG_FILE` | `data/config.json` | Alternate config path. |
 | `MEDIAMTX_PATH` | `bin/mediamtx` | Alternate MediaMTX binary. |
 | `FFMPEG_PATH` | `bin/ffmpeg` | Alternate FFmpeg binary. |
-| `NDISTREAMER_PATH` | `bin/ndistreamer` | Alternate ndi-streamer binary. |
+| `NDISTREAMER_PATH` | `bin/ndistreamer` | Alternate ndi-streamer binary (Linux). |
+| `RTMP2NDI_PATH` | `bin/rtmp2ndi/rtmp2ndi.exe` | Alternate RTMP2NDI binary (Windows). |
 | `NDI_RUNTIME_DIR_V6` | unset | Directory with the NDI runtime library. |
 
 ## Test without a drone
@@ -306,13 +334,14 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 ```
 
 - `server/index.js` runs the HTTP server, API and process coordination.
-- `server/host.js` handles systemd autostart and reboot. `cli.js` is the command line.
+- `server/host.js` handles autostart and reboot on Windows (Startup folder shortcut) and on Linux with systemd. `server/ndi-windows.js` runs RTMP2NDI for NDI on Windows. `cli.js` is the command line.
 - `server/mediamtx.js` writes the MediaMTX config, starts the engine, and reads its state through the local control API.
 - `server/outputs.js` manages the NDI sender and the FFmpeg audio converter.
 - `server/state.js` builds the dashboard state from the engine, active ingest path and output processes.
 - `public/` contains the dashboard, the `/watch` page and the WHEP player.
 - `scripts/setup.js` downloads and verifies the binaries.
-- `scripts/test-signal.sh` sends the test feed.
+- `scripts/test-signal.js` sends the test feed on Windows and Linux.
+- `scripts/setup.js` downloads the binaries for the current system. `scripts/setup-ndi.js` adds the Windows NDI sender.
 
 The engine polls about twice per second. The dashboard polls the state once per second.
 
@@ -340,7 +369,7 @@ The UDP port is already in use, collides with the WebRTC media UDP port, or is r
 Run `npm run setup` so `bin/ffmpeg` exists, or set `FFMPEG_PATH`. Check **Audio in browser** in the Browser card: it should say `Opus, 48 kHz stereo` when the feed is live. If vMix shows video but no sound, enable browser interaction and click the preview once.
 
 **NDI sender stopped.**
-Install the NDI runtime on the server, or set `NDI_RUNTIME_DIR_V6`, then click **Retry NDI**. Confirm the binary is present with `bin/ndistreamer --version`.
+On Windows, run `npm run setup-ndi` so `bin/rtmp2ndi/rtmp2ndi.exe` exists, then click **Retry NDI**. On Linux, install the NDI runtime on the server, or set `NDI_RUNTIME_DIR_V6`, then click **Retry NDI**. Confirm the binary is present with `bin/ndistreamer --version`.
 
 **The test signal says FFmpeg was not found.**
 Run `npm run setup`.

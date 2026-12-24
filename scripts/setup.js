@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const BIN_DIR = path.join(ROOT, 'bin');
 const TMP_DIR = path.join(ROOT, '.setup-tmp');
+const IS_WINDOWS = process.platform === 'win32';
 
-const ASSETS = [
+const ASSETS_LINUX = [
   {
     name: 'MediaMTX v1.23.0',
     binary: 'mediamtx',
@@ -33,21 +34,99 @@ const ASSETS = [
   },
 ];
 
+const ASSETS_WINDOWS = [
+  {
+    name: 'MediaMTX v1.23.0',
+    binary: 'mediamtx',
+    url: 'https://github.com/bluenviron/mediamtx/releases/download/v1.23.0/mediamtx_v1.23.0_windows_amd64.zip',
+    sha256: '4bd2a2d5347c9644faa1479aacfb6bd7d376870f4b27a60de829ac8d3c5a1534',
+    archive: 'mediamtx.zip',
+  },
+  {
+    name: 'FFmpeg 9.1 essentials',
+    binary: 'ffmpeg',
+    url: 'https://gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+    sha256: 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
+    archive: 'ffmpeg.zip',
+  },
+];
+
+function archiveName(binary) {
+  return IS_WINDOWS ? `${binary}.exe` : binary;
+}
+
 function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
 function findBinary(directory, name) {
+  const wanted = name.toLowerCase();
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const fullPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       const found = findBinary(fullPath, name);
       if (found) return found;
-    } else if (entry.name === name) {
+    } else if (entry.name.toLowerCase() === wanted) {
       return fullPath;
     }
   }
   return null;
+}
+
+function download(url, outPath) {
+  try {
+    execFileSync('curl', ['-fL', '--retry', '3', '--connect-timeout', '20', '-o', outPath, url], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    return true;
+  } catch {
+    // curl is missing on some Windows machines. Use PowerShell.
+    if (!IS_WINDOWS) return false;
+  }
+  try {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '${url}' -OutFile '${outPath}' -UseBasicParsing`,
+      ],
+      { stdio: ['ignore', 'ignore', 'inherit'], timeout: 300000 },
+    );
+    return fs.existsSync(outPath);
+  } catch {
+    return false;
+  }
+}
+
+function unzip(archivePath, extractDir) {
+  try {
+    execFileSync('tar', ['-xf', archivePath, '-C', extractDir], { stdio: ['ignore', 'ignore', 'inherit'] });
+    return true;
+  } catch {
+    // Windows tar cannot read some zip files. Use PowerShell Expand-Archive.
+    if (!IS_WINDOWS) return false;
+  }
+  try {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        `Expand-Archive -LiteralPath '${archivePath}' -DestinationPath '${extractDir}' -Force`,
+      ],
+      { stdio: ['ignore', 'ignore', 'inherit'], timeout: 300000 },
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function fail(message) {
@@ -56,30 +135,21 @@ function fail(message) {
 }
 
 function main() {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    fail('the automatic setup downloads Linux x86_64 binaries. Install MediaMTX v1.23.0, FFmpeg with libopus, and ndistreamer 2.0.1 manually, then point MEDIAMTX_PATH, FFMPEG_PATH and NDISTREAMER_PATH at them.');
+  const isLinux = process.platform === 'linux' && process.arch === 'x64';
+  if (!isLinux && !(IS_WINDOWS && process.arch === 'x64')) {
+    fail('the automatic setup downloads Windows x86_64 or Linux x86_64 binaries. Install MediaMTX v1.23.0 and FFmpeg with libopus and libx264 manually, then point MEDIAMTX_PATH and FFMPEG_PATH at them.');
   }
-  for (const tool of ['curl', 'tar', 'xz']) {
-    try {
-      execFileSync(tool, ['--version'], { stdio: 'ignore' });
-    } catch {
-      fail(`"${tool}" is required to download and unpack the binaries.`);
-    }
-  }
+  const assets = IS_WINDOWS ? ASSETS_WINDOWS : ASSETS_LINUX;
 
   fs.mkdirSync(BIN_DIR, { recursive: true });
   fs.rmSync(TMP_DIR, { recursive: true, force: true });
   fs.mkdirSync(TMP_DIR, { recursive: true });
 
   try {
-    for (const asset of ASSETS) {
+    for (const asset of assets) {
       console.log(`Downloading ${asset.name}...`);
       const archivePath = path.join(TMP_DIR, asset.archive);
-      try {
-        execFileSync('curl', ['-fL', '--retry', '3', '--connect-timeout', '20', '-o', archivePath, asset.url], {
-          stdio: ['ignore', 'ignore', 'inherit'],
-        });
-      } catch {
+      if (!download(asset.url, archivePath)) {
         fail(`could not download ${asset.name} from ${asset.url}`);
       }
 
@@ -90,23 +160,21 @@ function main() {
 
       const extractDir = path.join(TMP_DIR, asset.binary);
       fs.mkdirSync(extractDir, { recursive: true });
-      try {
-        execFileSync('tar', ['-xf', archivePath, '-C', extractDir], { stdio: ['ignore', 'ignore', 'inherit'] });
-      } catch {
+      if (!unzip(archivePath, extractDir)) {
         fail(`could not unpack ${asset.name}.`);
       }
 
-      const binary = findBinary(extractDir, asset.binary);
-      if (!binary) fail(`${asset.binary} was not found inside the ${asset.name} archive.`);
+      const binary = findBinary(extractDir, archiveName(asset.binary));
+      if (!binary) fail(`${archiveName(asset.binary)} was not found inside the ${asset.name} archive.`);
 
-      const targetPath = path.join(BIN_DIR, asset.binary);
+      const targetPath = path.join(BIN_DIR, archiveName(asset.binary));
       fs.copyFileSync(binary, targetPath);
-      fs.chmodSync(targetPath, 0o755);
+      if (!IS_WINDOWS) fs.chmodSync(targetPath, 0o755);
 
       const licenseFiles = {
         mediamtx: ['LICENSE'],
         ndistreamer: ['LICENSE', 'README.md'],
-        ffmpeg: ['GPLv3.txt', 'README.txt'],
+        ffmpeg: ['GPLv3.txt', 'README.txt', 'LICENSE'],
       }[asset.binary] || [];
       if (licenseFiles.length > 0) {
         const licensesDir = path.join(BIN_DIR, 'licenses');
@@ -116,15 +184,19 @@ function main() {
           if (found) fs.copyFileSync(found, path.join(licensesDir, `${asset.binary}-${file}`));
         }
       }
-      console.log(`  Installed bin/${asset.binary}`);
+      console.log(`  Installed bin/${archiveName(asset.binary)}`);
     }
   } finally {
     fs.rmSync(TMP_DIR, { recursive: true, force: true });
   }
 
   console.log('');
-  console.log('Binaries are ready. Start the server with "npm start".');
-  console.log('NDI output also needs the NDI runtime on this machine. See README.md.');
+  console.log('Binaries are ready. Start the server with "npm start" (or "npm run start-hidden" on Windows).');
+  if (IS_WINDOWS) {
+    console.log('NDI output on Windows uses RTMP2NDI from the NDI Starter Pack. See README.md.');
+  } else {
+    console.log('NDI output also needs the NDI runtime on this machine. See README.md.');
+  }
 }
 
 main();

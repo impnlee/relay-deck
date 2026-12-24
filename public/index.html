@@ -231,8 +231,8 @@
 
               <div class="notice notice-warn" id="ndi-runtime-note" hidden>
                 <strong>NDI runtime needed</strong>
-                <p>Install the NDI SDK on this machine to send NDI. The sender starts when the feed is live and the runtime is found.</p>
-                <a href="https://ndi.video/for-developers/ndi-sdk/download/" target="_blank" rel="noopener noreferrer">Get the NDI SDK</a>
+                <p id="ndi-runtime-text">Install the NDI SDK on this machine to send NDI. The sender starts when the feed is live and the runtime is found.</p>
+                <a id="ndi-runtime-link" href="https://ndi.video/for-developers/ndi-sdk/download/" target="_blank" rel="noopener noreferrer">Get the NDI SDK</a>
               </div>
 
               <div class="notice notice-error" id="ndi-error" hidden>
@@ -418,17 +418,17 @@
             <div class="output-body">
               <div class="field-row">
                 <div class="field server-autostart">
-                  <label for="autostart-enabled">Start impnlee Relay Deck when the server boots</label>
+                  <label for="autostart-enabled">Start impnlee Relay Deck at start</label>
                   <div class="server-controls">
                     <label class="switch">
-                      <input type="checkbox" id="autostart-enabled" role="switch" aria-label="Start impnlee Relay Deck when the server boots">
+                      <input type="checkbox" id="autostart-enabled" role="switch" aria-label="Start impnlee Relay Deck at start">
                       <span class="switch-track" aria-hidden="true"></span>
                     </label>
                     <span class="server-autostart-status" id="autostart-status" role="status"></span>
                   </div>
                 </div>
               </div>
-              <p class="hint">Autostart uses the systemd service <code>relay-deck.service</code>. In a terminal: <code>node cli.js autostart on</code>, <code>node cli.js autostart off</code>, <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js reboot --yes</code>.</p>
+              <p class="hint">On Windows, autostart uses a shortcut in the Startup folder and starts when you sign in. On Linux with systemd, it uses the service <code>relay-deck.service</code>. In a terminal: <code>node cli.js autostart on</code>, <code>node cli.js autostart off</code>, <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js reboot --yes</code>.</p>
               <p class="hint" id="server-note"></p>
               <div class="notice notice-warn" id="reboot-notice" hidden>
                 <strong>Reboot the server</strong>

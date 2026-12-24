@@ -3,7 +3,10 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
 import { BROWSER_PATH, RTSP_LOCAL_PORT } from './mediamtx.js';
+import { WindowsNdiSender } from './ndi-windows.js';
 
+const IS_WINDOWS = process.platform === 'win32';
+const EXE = IS_WINDOWS ? '.exe' : '';
 const localRtmp = (port) => `rtmp://127.0.0.1:${port}`;
 const LOCAL_RTSP = `rtsp://127.0.0.1:${RTSP_LOCAL_PORT}/${BROWSER_PATH}`;
 
@@ -19,6 +22,8 @@ export function findNdiRuntime() {
     process.env.NDI_RUNTIME_DIR_V5,
     process.env.NDI_RUNTIME_DIR,
     ...(process.env.LD_LIBRARY_PATH || '').split(':'),
+    ...(process.env.PATH || '').split(path.delimiter),
+    ...(IS_WINDOWS ? ['C:\\Program Files\\NDI', 'C:\\Program Files\\NDI\\NDI 6 Runtime', 'C:\\Program Files\\NDI\\NDI 6 Runtime\\v6'] : []),
     '/usr/local/lib',
     '/usr/lib/x86_64-linux-gnu',
     '/lib/x86_64-linux-gnu',
@@ -29,11 +34,13 @@ export function findNdiRuntime() {
 
   for (const dir of dirs) {
     try {
-      if (fs.readdirSync(dir).some((file) => /^libndi\.so/.test(file))) return true;
+      if (fs.readdirSync(dir).some((file) => /^libndi\.so|^Processing\.NDI\.Lib.*\.dll$/i.test(file))) return true;
     } catch {
       // Directory is not readable or does not exist.
     }
   }
+
+  if (IS_WINDOWS) return false;
 
   try {
     const output = execFileSync('ldconfig', ['-p'], {
@@ -52,10 +59,19 @@ export class OutputManager {
     this.binDir = binDir;
     this.onLog = onLog;
 
-    this.ndiBin = process.env.NDISTREAMER_PATH || path.join(binDir, 'ndistreamer');
-    this.ffmpegBin = path.resolve(process.env.FFMPEG_PATH || path.join(binDir, 'ffmpeg'));
+    this.ndiBin = process.env.NDISTREAMER_PATH || path.join(binDir, `ndistreamer${EXE}`);
+    this.ffmpegBin = path.resolve(process.env.FFMPEG_PATH || path.join(binDir, `ffmpeg${EXE}`));
     this.ndiBinaryExists = fs.existsSync(this.ndiBin);
     this.ffmpegAvailable = fs.existsSync(this.ffmpegBin);
+    // Windows NDI sender: RTMP2NDI from the NDI Starter Pack (see server/ndi-windows.js).
+    this.windowsNdi = IS_WINDOWS
+      ? new WindowsNdiSender({
+          binPath: process.env.RTMP2NDI_PATH || path.join(binDir, 'rtmp2ndi', 'rtmp2ndi.exe'),
+          ffmpegBin: this.ffmpegBin,
+          ffmpegAvailable: this.ffmpegAvailable,
+          onLog,
+        })
+      : null;
 
     this.procs = { ndi: null, webrtc: null };
     this.retry = {
@@ -76,6 +92,7 @@ export class OutputManager {
   }
 
   reset(name) {
+    if (name === 'ndi' && this.windowsNdi) this.windowsNdi.reset();
     if (name && this.retry[name]) {
       this.retry[name] = { notBefore: 0, failures: 0 };
       this.errors[name] = null;
@@ -260,19 +277,28 @@ export class OutputManager {
 
     const rtmpPort = config.ports.rtmp;
     const ndiConfig = config.outputs.ndi;
+    if (this.windowsNdi) {
+      const result = this.windowsNdi.reconcile({ enabled: ndiConfig.enabled, name: ndiConfig.name, activePath: activePath || '', rtmpPort });
+      this.errors.ndi = ndiConfig.enabled ? result.error || null : null;
+      this._runtimeCache = { value: result.binaryFound, at: now };
+    }
     const ndiKey = ndiConfig.enabled && activePath ? `${activePath}\u0000${ndiConfig.name}` : null;
     const currentNdi = this.procs.ndi;
 
-    if (currentNdi && (currentNdi.key !== ndiKey || currentNdi.rtmpPort !== rtmpPort)) {
+    if (this.windowsNdi) {
+      // Windows NDI uses its own worker.
+    } else if (currentNdi && (currentNdi.key !== ndiKey || currentNdi.rtmpPort !== rtmpPort)) {
       this._stop('ndi');
       this.retry.ndi = { notBefore: 0, failures: 0 };
       this.errors.ndi = null;
     }
-    if (!ndiKey) {
-      this.retry.ndi = { notBefore: 0, failures: 0 };
-      this.errors.ndi = null;
-    } else if (!this.procs.ndi && now >= this.retry.ndi.notBefore) {
-      this._spawnNdi(activePath, rtmpPort, ndiConfig.name, ndiKey);
+    if (!this.windowsNdi) {
+      if (!ndiKey) {
+        this.retry.ndi = { notBefore: 0, failures: 0 };
+        this.errors.ndi = null;
+      } else if (!this.procs.ndi && now >= this.retry.ndi.notBefore) {
+        this._spawnNdi(activePath, rtmpPort, ndiConfig.name, ndiKey);
+      }
     }
 
     const webRtcKey = config.outputs.browser.enabled && activePath ? activePath : null;
@@ -310,7 +336,34 @@ export class OutputManager {
     }
 
     let error = this.errors.ndi || null;
-    if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !this.runtimeFound() && !ndiAlive) {
+    if (this.windowsNdi) {
+      const win = this.windowsNdi.status();
+      error = win.error || null;
+      return {
+        ndi: {
+          name: ndiConfig.name,
+          status: ndiConfig.enabled ? (ndiAlive ? 'sending' : 'error') : 'off',
+          error: ndiConfig.enabled ? error : null,
+          runtimeFound: win.binaryFound,
+          binaryFound: win.binaryFound,
+          pid: ndiAlive ? win.pid : null,
+          uptimeSec: ndiAlive && win.startedAt ? Math.floor((now - win.startedAt) / 1000) : 0,
+          appearsAs: `${hostname} (${ndiConfig.name})`,
+        },
+        companion: {
+          alive: this._isAlive(webRtcProc),
+          key: this._isAlive(webRtcProc) ? webRtcProc.key : null,
+          rtmpPort: this._isAlive(webRtcProc) ? webRtcProc.rtmpPort : null,
+          error: this.errors.webrtc || null,
+          ffmpegAvailable: this.ffmpegAvailable,
+        },
+      };
+    }
+    if (this.windowsNdi) {
+      // The Windows worker carries the NDI runtime inside rtmp2ndi.exe. No extra runtime check.
+    } else     if (this.windowsNdi) {
+      // The Windows worker carries the NDI runtime inside rtmp2ndi.exe. No extra runtime check.
+    } else if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !this.runtimeFound() && !ndiAlive) {
       error = 'NDI runtime was not found. Install the NDI SDK on this machine, then retry.';
     }
 
@@ -336,6 +389,7 @@ export class OutputManager {
   }
 
   stopAll() {
+    if (this.windowsNdi) this.windowsNdi.stop();
     this._stop('ndi');
     this._stop('webrtc');
   }

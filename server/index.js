@@ -451,7 +451,11 @@ async function main() {
         if (!lastRebootInfo.allowed) throw new HttpError(403, lastRebootInfo.reason);
         const autostart = await getAutostartState();
         if (!autostart.enabled) {
-          throw new HttpError(409, 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first.');
+          const message =
+            autostart.platform === 'windows'
+              ? 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first, then sign in to Windows after the reboot.'
+              : 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first.';
+          throw new HttpError(409, message);
         }
         rebooting = true;
         console.log('[relay] Reboot requested from the dashboard.');

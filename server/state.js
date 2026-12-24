@@ -184,6 +184,7 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
       detectedHost: hostInfo.detectedHost,
       publicHost: config.publicHost || '',
       hostname: hostInfo.hostname,
+      platform: process.platform,
     },
     engine: {
       running: engine.running,
