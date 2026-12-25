@@ -66,7 +66,8 @@ export function extractZip(buffer, destDir) {
     if (target !== root && !target.startsWith(root + path.sep)) {
       throw new Error(`The zip file has an unsafe path: ${rawName}`);
     }
-    if (rawName.endsWith('/')) {
+    // Zip files made on Windows can mark folders with a backslash.
+    if (rawName.endsWith('/') || rawName.endsWith('\\')) {
       fs.mkdirSync(target, { recursive: true });
       continue;
     }

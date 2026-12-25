@@ -377,8 +377,8 @@ The generated MediaMTX configuration is `run/mediamtx.yml`. impnlee Relay Deck o
 | `HOST` | `0.0.0.0` | Dashboard bind address. |
 | `PUBLIC_HOST` | empty | Host used in links when `publicHost` is empty. |
 | `CONFIG_FILE` | `data/config.json` | Alternate config path. |
-| `MEDIAMTX_PATH` | `bin/mediamtx` | Alternate MediaMTX binary. |
-| `FFMPEG_PATH` | `bin/ffmpeg` | Alternate FFmpeg binary. |
+| `MEDIAMTX_PATH` | `bin/mediamtx` (`bin/mediamtx.exe` on Windows) | Alternate MediaMTX binary. |
+| `FFMPEG_PATH` | `bin/ffmpeg` (`bin/ffmpeg.exe` on Windows) | Alternate FFmpeg binary. |
 | `NDISTREAMER_PATH` | `bin/ndistreamer` | Alternate ndi-streamer binary (Linux). |
 | `RTMP2NDI_PATH` | `bin/rtmp2ndi/rtmp2ndi.exe` | Alternate RTMP2NDI binary (Windows). |
 | `NDI_RUNTIME_DIR_V6` | unset | Directory with the NDI runtime library. |

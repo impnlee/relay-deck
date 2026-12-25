@@ -98,12 +98,16 @@ async function setWindowsShortcut(enabled) {
   const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
   const target = fs.existsSync(wscript) ? wscript : 'wscript.exe';
   const args = ['//B', '//Nologo', `"${WINDOWS_SCRIPT}"`];
+  // PowerShell reads backslashes as plain text, so JSON.stringify paths turn
+  // C:\Windows into C:\\Windows and break the quote around the script path.
+  // Single quotes keep every path exactly as it is, and '' is a safe quote.
+  const psQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
   const makeLink = (shortcut, style) => [
     '$ws = New-Object -ComObject WScript.Shell',
-    `$s = $ws.CreateShortcut(${JSON.stringify(shortcut)})`,
-    `$s.TargetPath = ${JSON.stringify(target)}`,
-    `$s.Arguments = ${JSON.stringify(args.join(' '))}`,
-    `$s.WorkingDirectory = ${JSON.stringify(ROOT)}`,
+    `$s = $ws.CreateShortcut(${psQuote(shortcut)})`,
+    `$s.TargetPath = ${psQuote(target)}`,
+    `$s.Arguments = ${psQuote(args.join(' '))}`,
+    `$s.WorkingDirectory = ${psQuote(ROOT)}`,
     "$s.Description = 'impnlee Relay Deck'",
     `$s.WindowStyle = ${style}`,
     '$s.Save()',
