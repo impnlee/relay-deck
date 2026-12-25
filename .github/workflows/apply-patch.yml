@@ -1,0 +1,27 @@
+name: Apply patch
+
+on:
+  push:
+    paths:
+      - 'tmp-patch/trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          cat tmp-patch/up20-0* | base64 -d | gunzip | base64 -d > /tmp/up20.patch
+          echo "$(cat tmp-patch/sha.txt)  /tmp/up20.patch" | sha256sum -c -
+          git apply --whitespace=nowarn /tmp/up20.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md package.json scripts/start-hidden.vbs scripts/start-relay.cmd server/host.js server/zip.js
+          git commit -m "Fix Windows shortcut quoting, batch line endings and zip folders"
+          git push
