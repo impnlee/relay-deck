@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // impnlee Relay Deck command line. Usage: node cli.js <command> [args]
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { effectivePublicHost, loadConfig } from './server/config.js';
-import { canReboot, clearWindowsStartupShortcut, getAutostartState, installHint, rebootHost, setAutostart } from './server/host.js';
+import { canReboot, rebootHost } from './server/host.js';
 import { detectLanHost } from './server/network.js';
 import { getServiceState, installService, serviceControl, uninstallService } from './server/service-windows.js';
 import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './server/update.js';
@@ -26,17 +27,16 @@ Commands:
   restart             Restart impnlee Relay Deck (keeps the saved server port).
   stop                Stop impnlee Relay Deck.
   latency             Check the settings that add delay to the streams.
-  autostart           Show if impnlee Relay Deck starts again after a restart.
-  autostart on|off    Turn the Startup folder shortcut on or off (Windows).
+  firewall            Open Windows Firewall for the server programs and ports.
   service             Show the Windows service state.
   service install     Install the Windows service. It starts at boot, before sign-in.
-  service uninstall   Remove the Windows service.
+  service uninstall   Remove the Windows service and its firewall rules.
   service start|stop|restart   Control the Windows service.
   reboot              Reboot the computer. Asks first.
   help                Show this help.
 
 Options:
-  --json              Print machine-readable JSON (status, ip, update, autostart, service, reboot).
+  --json              Print machine-readable JSON (status, ip, update, service, firewall, reboot).
   --yes               Do not ask before reboot.
 `;
 
@@ -71,23 +71,6 @@ async function waitForHealth(port, timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
   return false;
-}
-
-function autostartPlace(state) {
-  if (state.platform !== 'windows') return `systemd unit relay-deck.service`;
-  return state.managedBy === 'service' ? 'Windows service, starts at boot' : 'Startup folder shortcut, starts at sign-in';
-}
-
-function printAutostart(state) {
-  if (!state.supported) {
-    console.log(`Autostart: not available. ${state.reason}`);
-    return;
-  }
-  console.log(`Autostart: ${state.enabled ? 'on' : 'off'} (${autostartPlace(state)})`);
-  if (state.hint) console.log(state.hint);
-  if (state.needsSetup && state.platform !== 'windows') {
-    console.log(`Setup needed: ${installHint()}`);
-  }
 }
 
 function printService(state) {
@@ -141,7 +124,6 @@ async function cmdStatus(asJson) {
   } catch {
     // Not reachable.
   }
-  const autostart = await getAutostartState();
   const reboot = await canReboot();
   const service = await getServiceState();
   const info = {
@@ -151,10 +133,6 @@ async function cmdStatus(asJson) {
     dashboard: `http://${os.hostname()}:${port}`,
     online,
     engineOnline: Boolean(health?.engineOnline),
-    autostart: autostart.enabled,
-    autostartSupported: autostart.supported,
-    autostartSetupNeeded: autostart.needsSetup,
-    autostartManagedBy: autostart.managedBy || null,
     serviceInstalled: service.installed,
     serviceRunning: service.running,
     serviceMode: service.serviceMode,
@@ -166,7 +144,6 @@ async function cmdStatus(asJson) {
   }
   console.log(`impnlee Relay Deck in ${ROOT}`);
   console.log(`Dashboard: http://${os.hostname()}:${port} (${online ? 'running' : 'not reachable'})`);
-  printAutostart(autostart);
   if (service.supported) printService(service);
   if (!reboot.allowed) console.log(`Reboot: ${reboot.reason}`);
   return 0;
@@ -377,29 +354,36 @@ async function cmdStop(asJson) {
   return 0;
 }
 
-async function cmdAutostart(arg, asJson) {
-  if (arg !== 'on' && arg !== 'off') {
-    const state = await getAutostartState();
-    if (asJson) console.log(JSON.stringify(state, null, 2));
-    else printAutostart(state);
-    return 0;
-  }
-  const result = await setAutostart({ enabled: arg === 'on' });
-  const state = await getAutostartState();
-  if (asJson) {
-    console.log(JSON.stringify({ ok: result.ok, error: result.error || null, autostart: state.enabled }, null, 2));
-    return result.ok ? 0 : 1;
-  }
-  if (!result.ok) {
-    console.error(result.error);
+async function cmdFirewall(asJson) {
+  if (process.platform !== 'win32') {
+    const message = 'Windows Firewall rules are available on Windows only.';
+    if (asJson) console.log(JSON.stringify({ ok: false, error: message }));
+    else console.error(message);
     return 1;
   }
-  if (state.platform === 'windows') {
-    console.log(arg === 'on' ? 'Autostart is on. impnlee Relay Deck starts when you sign in to Windows.' : 'Autostart is off. impnlee Relay Deck does not start when you sign in to Windows.');
-  } else {
-    console.log(arg === 'on' ? 'Autostart is on. impnlee Relay Deck starts when the server boots.' : 'Autostart is off. impnlee Relay Deck does not start when the server boots.');
+  const script = path.join(ROOT, 'scripts', 'firewall.ps1');
+  if (!fs.existsSync(script)) {
+    const message = `The firewall script ${script} is missing. Run "node cli.js update" or unzip the release again.`;
+    if (asJson) console.log(JSON.stringify({ ok: false, error: message }));
+    else console.error(message);
+    return 1;
   }
-  return 0;
+  if (!asJson) console.log('Opening Windows Firewall. Accept the User Account Control prompt if Windows shows one.');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-NoPause'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 120000,
+    windowsHide: true,
+  });
+  const ok = result.status === 0;
+  if (asJson) {
+    console.log(JSON.stringify({ ok, error: ok ? null : (result.stderr || 'Could not add the firewall rules.').trim() }));
+  } else if (ok) {
+    console.log(result.stdout.trim());
+  } else {
+    console.error(result.stderr.trim() || result.stdout.trim() || 'Could not add the firewall rules. Run the terminal as Administrator and try again.');
+  }
+  return ok ? 0 : 1;
 }
 
 async function cmdService(args, asJson) {
@@ -434,18 +418,16 @@ async function cmdService(args, asJson) {
   if (action === 'install') {
     const result = await installService({ log });
     if (!result.ok) return finish(result);
-    const removedShortcut = await clearWindowsStartupShortcut();
     const message = [
       'The Windows service is installed and running.',
       'It starts at boot, before sign-in, and restarts after a crash.',
       `Dashboard: http://localhost:${configPort()}`,
     ];
-    if (removedShortcut) message.push('The Startup folder shortcut was removed so a second copy does not start at sign-in.');
     return finish(result, message.join('\n'));
   }
   if (action === 'uninstall') {
     const result = await uninstallService({ log });
-    return finish(result, 'The Windows service is removed. Start impnlee Relay Deck with "npm run start-hidden" or turn on the Startup shortcut.');
+    return finish(result, 'The Windows service is removed. Start impnlee Relay Deck with "npm run start-hidden" or "npm start".');
   }
   if (action === 'start' || action === 'stop' || action === 'restart') {
     const result = await serviceControl(action, { log });
@@ -469,20 +451,7 @@ async function cmdReboot(args, asJson) {
     console.error(check.reason);
     return 1;
   }
-  const autostart = await getAutostartState();
-  if (!autostart.enabled) {
-    console.error('Autostart is off. A reboot would leave impnlee Relay Deck off. Run "node cli.js autostart on" or "node cli.js service install" first.');
-    return 1;
-  }
-  const serviceManaged = autostart.managedBy === 'service';
-  let question;
-  if (serviceManaged) {
-    question = 'Reboot the computer now? Autostart is on through the Windows service, so impnlee Relay Deck starts again at boot. [y/N] ';
-  } else if (autostart.platform === 'windows') {
-    question = 'Reboot the computer now? Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows. [y/N] ';
-  } else {
-    question = 'Reboot the server now? Autostart is on, so impnlee Relay Deck starts again by itself. [y/N] ';
-  }
+  const question = 'Reboot the computer now? The stream stops and the dashboard goes offline until it is back. [y/N] ';
   const confirmed = args.includes('--yes') || (await ask(question));
   if (!confirmed) {
     if (!args.includes('--yes')) console.error('Reboot cancelled. Add --yes to skip the question.');
@@ -497,9 +466,7 @@ async function cmdReboot(args, asJson) {
     console.log(JSON.stringify({ ok: true, rebooting: true }));
     return 0;
   }
-  if (serviceManaged) console.log('Reboot started. impnlee Relay Deck starts again at boot.');
-  else if (autostart.platform === 'windows') console.log('Reboot started. Sign in to Windows again to start impnlee Relay Deck.');
-  else console.log('Reboot started. The dashboard goes offline now.');
+  console.log('Reboot started. The dashboard goes offline now.');
   return 0;
 }
 
@@ -519,7 +486,7 @@ async function main() {
   if (command === 'latency') return cmdLatency(asJson);
   if (command === 'restart') return cmdRestart(asJson);
   if (command === 'stop') return cmdStop(asJson);
-  if (command === 'autostart') return cmdAutostart(args[1], asJson);
+  if (command === 'firewall') return cmdFirewall(asJson);
   if (command === 'service') return cmdService(args, asJson);
   if (command === 'reboot') return cmdReboot(args, asJson);
   console.error(`Unknown command: ${command}\n`);

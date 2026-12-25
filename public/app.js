@@ -100,8 +100,6 @@ const els = {
   updateInstallBtn: $('update-install-btn'),
   updateLink: $('update-link'),
   serviceStatus: $('service-status'),
-  autostartSwitch: $('autostart-enabled'),
-  autostartStatus: $('autostart-status'),
   serverNote: $('server-note'),
   rebootBtn: $('reboot-btn'),
   rebootNotice: $('reboot-notice'),
@@ -132,7 +130,6 @@ let lastState = null;
 let dirty = false;
 let applying = false;
 let restartingServer = false;
-let autostartBusy = false;
 let rebootBusy = false;
 let serverPortServerError = '';
 let connectionLost = false;
@@ -556,43 +553,11 @@ function render(state) {
     els.restartAppBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
   }
 
-  // Server controls: autostart at boot, Windows service and reboot.
-  const autostart = state.autostart || null;
-  const managedByService = Boolean(autostart && autostart.managedBy === 'service');
-  els.autostartSwitch.checked = Boolean(autostart && autostart.enabled);
-  els.autostartSwitch.disabled = autostartBusy || rebootBusy || !autostart || managedByService || (!autostart.supported && !autostart.enabled);
-  if (managedByService) {
-    els.autostartStatus.textContent = autostart.enabled
-      ? 'Started by the Windows service at boot.'
-      : 'The Windows service is installed but stopped.';
-  } else if (!autostart || !autostart.supported || autostart.needsSetup) {
-    els.autostartStatus.textContent = '';
-  } else if (autostartBusy) {
-    els.autostartStatus.textContent = 'Changing autostart…';
-  } else {
-    if (autostart.platform === 'windows') {
-      els.autostartStatus.textContent = autostart.enabled
-        ? 'impnlee Relay Deck starts when you sign in to Windows.'
-        : 'impnlee Relay Deck does not start when you sign in to Windows.';
-    } else {
-      els.autostartStatus.textContent = autostart.enabled
-        ? 'impnlee Relay Deck starts when the server boots.'
-        : 'impnlee Relay Deck does not start when the server boots.';
-    }
-  }
+  // Server controls: Windows service and reboot.
   let serverNote;
   if (rebootBusy) {
-    serverNote = 'Rebooting the server now. This page loses the connection until the server is back.';
-  } else if (autostart && !autostart.supported) {
-    serverNote = autostart.reason;
-  } else if (autostart && autostart.needsSetup) {
-    serverNote =
-      autostart.platform === 'windows'
-        ? 'Autostart is not set up yet. The launcher script scripts/start-hidden.vbs is missing. Run "npm run setup" again.'
-        : 'Autostart is not set up on this server yet. It needs the systemd unit /etc/systemd/system/relay-deck.service and the sudo rule /etc/sudoers.d/relay-deck on the server.';
-  } else if (autostart && autostart.hint && (autostartBusy || autostart.enabled || state.config.serverPort === dashboardPort)) {
-    serverNote = autostart.hint;
-  } else if (autostart && state.config.serverPort !== dashboardPort) {
+    serverNote = 'Rebooting the computer now. This page loses the connection until it is back.';
+  } else if (state.config.serverPort !== dashboardPort) {
     serverNote = savedPortPending
       ? 'The saved server port is not active yet. Use the Restart impnlee Relay Deck button above, or run "node cli.js restart".'
       : 'The new server port takes effect after you apply it and restart impnlee Relay Deck, or run "node cli.js restart".';
@@ -614,21 +579,15 @@ function render(state) {
   }
   const rebootInfo = state.reboot || null;
   const rebootAvailable = Boolean(rebootInfo && rebootInfo.allowed);
-  const autostartOn = Boolean(autostart && autostart.enabled);
-  // The reboot button stays hidden unless autostart is on, so a reboot always brings the relay back.
-  els.rebootNotice.hidden = !rebootAvailable || !autostartOn;
+  els.rebootNotice.hidden = !rebootAvailable;
   if (els.rebootNoticeText) {
-    if (autostartOn && managedByService) {
-      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the computer is back. Autostart is on through the Windows service, so impnlee Relay Deck starts again at boot.';
-    } else if (autostartOn && autostart && autostart.platform === 'windows') {
-      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the computer is back. Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows.';
-    } else {
-      els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.';
-    }
+    els.rebootNoticeText.textContent = service && service.installed
+      ? 'The stream stops and the dashboard goes offline until the computer is back. The Windows service starts impnlee Relay Deck again at boot.'
+      : 'The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
   }
-  els.rebootBtn.disabled = rebootBusy || autostartBusy || restartingServer;
+  els.rebootBtn.disabled = rebootBusy || restartingServer;
   els.rebootBtn.textContent = rebootBusy ? 'Rebooting…' : 'Reboot server';
-  if (rebootInfo && !rebootInfo.allowed && (!autostart || autostart.supported) && rebootInfo.reason && rebootInfo.reason !== serverNote) {
+  if (rebootInfo && !rebootInfo.allowed && rebootInfo.reason && rebootInfo.reason !== serverNote) {
     els.serverNote.textContent = [serverNote, rebootInfo.reason].join(' ');
   }
 
@@ -696,12 +655,12 @@ function render(state) {
 
 async function refreshServerControls() {
   try {
-    const response = await fetch('/api/autostart', { cache: 'no-store' });
+    const response = await fetch('/api/service', { cache: 'no-store' });
     if (!response.ok) return;
     const payload = await response.json();
     if (!lastState) return;
-    const changed = JSON.stringify([payload.autostart, payload.reboot, payload.service]) !== JSON.stringify([lastState.autostart, lastState.reboot, lastState.service]);
-    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot, service: payload.service };
+    const changed = JSON.stringify([payload.reboot, payload.service]) !== JSON.stringify([lastState.reboot, lastState.service]);
+    lastState = { ...lastState, reboot: payload.reboot, service: payload.service };
     if (changed) render(lastState);
   } catch {
     // The next poll reports the connection loss.
@@ -994,49 +953,12 @@ async function restartServer() {
   }
 }
 
-async function toggleAutostart() {
-  if (autostartBusy || !lastState) return;
-  const enabled = els.autostartSwitch.checked;
-  autostartBusy = true;
-  render(lastState);
-  try {
-    const response = await fetch('/api/autostart', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled }),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      showToast(payload.error || 'Could not change autostart.', 'error', 6000);
-      return;
-    }
-    lastState = { ...lastState, autostart: payload.autostart, reboot: payload.reboot || lastState.reboot };
-    showToast(enabled ? 'Autostart turned on.' : 'Autostart turned off.', 'success');
-  } catch {
-    showToast('Cannot reach the impnlee Relay Deck server. Check that it is running.', 'error');
-  } finally {
-    autostartBusy = false;
-    if (lastState) render(lastState);
-  }
-}
-
 async function rebootServer() {
   if (rebootBusy) return;
-  const autostartOn = Boolean(lastState?.autostart?.enabled);
-  const isWindows = lastState?.autostart?.platform === 'windows';
-  const serviceManaged = lastState?.autostart?.managedBy === 'service';
-  let message;
-  if (autostartOn && serviceManaged) {
-    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is on through the Windows service, so impnlee Relay Deck starts again at boot.';
-  } else if (autostartOn && isWindows) {
-    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is on, so impnlee Relay Deck starts again after you sign in to Windows.';
-  } else if (autostartOn) {
-    message = 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is on, so impnlee Relay Deck starts again by itself.';
-  } else if (isWindows) {
-    message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
-  } else {
-    message = 'Reboot the server now? The stream stops and the dashboard goes offline until the server is back. Autostart is off: a reboot without autostart leaves impnlee Relay Deck off until you start it by hand.';
-  }
+  const serviceInstalled = Boolean(lastState?.service?.installed);
+  const message = serviceInstalled
+    ? 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. The Windows service starts impnlee Relay Deck again at boot.'
+    : 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
   const ok = window.confirm(message);
   if (!ok) return;
   rebootBusy = true;
@@ -1182,7 +1104,6 @@ function bindEvents() {
   els.updateAuto?.addEventListener('change', toggleAutoUpdate);
   els.restartServerBtn.addEventListener('click', restartServer);
   if (els.restartAppBtn) els.restartAppBtn.addEventListener('click', restartServer);
-  els.autostartSwitch.addEventListener('change', toggleAutostart);
   els.rebootBtn.addEventListener('click', rebootServer);
   els.themeBtn.addEventListener('click', toggleTheme);
 

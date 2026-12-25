@@ -1,5 +1,5 @@
 ' impnlee Relay Deck: start the server in the background with no console window.
-' Used by the Startup folder shortcut for autostart.
+' Used by "npm run start-hidden" and scripts\start-relay.cmd.
 Option Explicit
 Dim shell, fso, root, nodeExe, cmd
 Set shell = CreateObject("WScript.Shell")

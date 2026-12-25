@@ -1,5 +1,11 @@
 import os from 'node:os';
 
+// Names of adapters that are virtual, tunnels, VPNs or phone-link adapters.
+// A LAN link must not use these when a real Ethernet or Wi-Fi adapter exists.
+const VIRTUAL_NAME = /^(docker|br-|veth|vethernet|virbr|vmnet|vbox|virtualbox|vmware|hyper-v|wsl|tun|tap|utun|wg|zt|tailscale|zerotier|wireguard|openvpn|vpn|npcap|loopback|isatap|teredo|6to4|bluetooth|pseudo)/i;
+const VIRTUAL_WORD = /\*|wi-?fi direct|virtual|bluetooth|vpn|docker|wsl|hyper-v|tailscale|zerotier|loopback|pseudo/i;
+const REAL_NAME = /^(eth|enp|ens|eno|en0|wlan|wlp|wl|ethernet|wi-?fi|wireless|local area connection)/i;
+
 /** Picks the best LAN IPv4 address of this machine. Adapter names differ on Windows and Linux. */
 export function detectLanHost(interfaces = os.networkInterfaces()) {
   const candidates = [];
@@ -7,13 +13,17 @@ export function detectLanHost(interfaces = os.networkInterfaces()) {
     for (const address of addresses || []) {
       if (address.family !== 'IPv4' || address.internal) continue;
       let score = 0;
-      // Windows adapter names are words such as "Ethernet" and "Wi-Fi".
-      if (/^(docker|br-|veth|vethernet|virbr|vmnet|vbox|virtualbox|vmware|hyper-v|wsl|tun|tap|zt|tailscale|isatap|teredo|loopback)/i.test(name)) score += 100;
-      if (/^(eth|enp|ens|eno|en0|wlan|wlp|wl|ethernet|wi-?fi|wireless|local area connection)/i.test(name)) score -= 5;
+      // A real Ethernet or Wi-Fi adapter is the first choice.
+      if (REAL_NAME.test(name)) score -= 5;
+      // Virtual, tunnel and phone-link adapters are a last resort. Windows names
+      // Wi-Fi Direct adapters "Local Area Connection* 10", with an asterisk.
+      if (VIRTUAL_NAME.test(name)) score += 100;
+      if (VIRTUAL_WORD.test(name)) score += 100;
+      if (/^169\.254\./.test(address.address)) score += 200; // Link-local: no DHCP address.
       if (/^192\.168\./.test(address.address)) score += 1;
       else if (/^10\./.test(address.address)) score += 2;
       else if (/^172\.(1[6-9]|2\d|3[01])\./.test(address.address)) score += 3;
-      else score += 4;
+      else score += 20; // Public or other address: less likely the local LAN.
       candidates.push({ address: address.address, score });
     }
   }

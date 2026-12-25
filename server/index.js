@@ -10,10 +10,10 @@ import { ConfigError, effectivePublicHost, loadConfig, saveConfig, validateConfi
 import { MediaMtx, STREAM_KEY } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
-import { canReboot, getAutostartState, rebootHost, setAutostart } from './host.js';
+import { canReboot, rebootHost } from './host.js';
 import { checkNetwork, detectLanHost } from './network.js';
 import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './update.js';
-import { cleanupServiceChildren, getServiceState, isWindowsServiceMode, restartServiceFromInside } from './service-windows.js';
+import { cleanupServiceChildren, getServiceState, isWindowsServiceMode } from './service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -656,18 +656,8 @@ async function main() {
         return;
       }
 
-      if (pathname === '/api/autostart' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo, service: await getServiceState() });
-        return;
-      }
-
-      if (pathname === '/api/autostart' && req.method === 'POST') {
-        if (closing) throw new HttpError(409, 'impnlee Relay Deck is restarting.');
-        const body = await readJsonBody(req);
-        if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Send enabled: true or false.');
-        const result = await setAutostart({ enabled: body.enabled });
-        if (!result.ok) throw new HttpError(400, result.error);
-        sendJson(res, 200, { ok: true, autostart: await getAutostartState(), reboot: lastRebootInfo, service: await getServiceState() });
+      if (pathname === '/api/service' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, reboot: lastRebootInfo, service: await getServiceState() });
         return;
       }
 
@@ -675,14 +665,6 @@ async function main() {
         if (rebooting) throw new HttpError(409, 'The server is already rebooting.');
         lastRebootInfo = await canReboot();
         if (!lastRebootInfo.allowed) throw new HttpError(403, lastRebootInfo.reason);
-        const autostart = await getAutostartState();
-        if (!autostart.enabled) {
-          const message =
-            autostart.platform === 'windows'
-              ? 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first, then sign in to Windows after the reboot.'
-              : 'Autostart is off. A reboot would leave impnlee Relay Deck off. Turn on autostart first.';
-          throw new HttpError(409, message);
-        }
         rebooting = true;
         console.log('[relay] Reboot requested from the dashboard.');
         sendJson(res, 202, { ok: true, rebooting: true });
@@ -765,14 +747,12 @@ async function main() {
 
   async function restartRelay() {
     if (isWindowsServiceMode()) {
-      // WinSW runs the restart in its own process group, so it survives the
-      // service stop. Stop the engine and the outputs, then exit cleanly.
+      // Stop the engine and the outputs, then exit with code 1. The service
+      // manager starts the server again once (WinSW onfailure rule). Do not
+      // start a second restart command here: two copies race for the ports.
       console.log('[relay] Restarting through the Windows service...');
-      if (!restartServiceFromInside()) {
-        console.error('[relay] The Windows service wrapper was not found. Start the service in Services (services.msc) if it stays stopped.');
-      }
       await stopCore();
-      process.exit(0);
+      process.exit(1);
     }
     console.log(`[relay] Restarting on server port ${config.serverPort}...`);
     await stopCore();
@@ -808,6 +788,23 @@ async function main() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('unhandledRejection', (error) => console.error('[relay] Unhandled rejection:', error));
   process.on('uncaughtException', (error) => console.error('[relay] Uncaught exception:', error));
+
+  // Stop if another copy of impnlee Relay Deck already answers on the
+  // dashboard port. This prevents two copies from fighting for the ports and
+  // prevents the service from killing the engine of a healthy copy.
+  let alreadyRunning = false;
+  try {
+    const response = await fetch(`http://127.0.0.1:${DASHBOARD_PORT}/healthz`, { signal: AbortSignal.timeout(1500) });
+    alreadyRunning = response.ok;
+  } catch {
+    alreadyRunning = false;
+  }
+  if (alreadyRunning) {
+    console.error(`[relay] Port ${DASHBOARD_PORT} already has a running impnlee Relay Deck. This copy stops.`);
+    // In service mode exit non-zero so the service tries again later. Do not
+    // kill the engine of the copy that is already running.
+    process.exit(isWindowsServiceMode() ? 1 : 0);
+  }
 
   // A hard stop of the service can leave MediaMTX or FFmpeg behind. Remove
   // those stale children first so the engine can bind its ports.

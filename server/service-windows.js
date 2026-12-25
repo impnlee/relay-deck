@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -174,6 +174,7 @@ export async function installService({ log = () => {} } = {}) {
       error: 'The service is installed but did not start. Open Services (services.msc), select "impnlee Relay Deck" and start it. Then run "node cli.js service status".',
     };
   }
+  applyFirewallRules({ log });
   return { ok: true };
 }
 
@@ -197,6 +198,7 @@ export async function uninstallService({ log = () => {} } = {}) {
     if (result.code === 0) await waitFor(async () => !(await queryService()).installed, 10000);
   }
   if ((await queryService()).installed) return { ok: false, error: `Could not remove the Windows service. ${NEED_ADMIN}` };
+  removeFirewallRules({ log });
   return { ok: true };
 }
 
@@ -231,21 +233,40 @@ export async function serviceControl(action, { log = () => {} } = {}) {
   return running ? { ok: true } : { ok: false, error: `The Windows service did not restart. ${NEED_ADMIN}` };
 }
 
-/**
- * Called from inside the service to restart it. WinSW gives us WINSW_EXECUTABLE
- * and the hidden "restart!" command, which survives the service stop.
- */
-export function restartServiceFromInside() {
-  if (!IS_WINDOWS) return false;
-  const wrapper = process.env.WINSW_EXECUTABLE || WRAPPER_EXE;
-  if (!fs.existsSync(wrapper)) return false;
+/** Adds Windows Firewall rules for the server programs and ports. */
+function applyFirewallRules({ log = () => {} } = {}) {
+  const script = path.join(ROOT, 'scripts', 'firewall.ps1');
+  if (!IS_WINDOWS || !fs.existsSync(script)) return;
+  log('Opening Windows Firewall for LAN clients. Accept the User Account Control prompt if Windows shows one.');
   try {
-    const child = spawn(wrapper, ['restart!'], { detached: true, stdio: 'ignore', windowsHide: true });
-    child.on('error', () => {});
-    child.unref();
-    return true;
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-NoPause', '-Quiet'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 120000,
+      windowsHide: true,
+    });
+    if (result.status !== 0) {
+      log('Firewall rules were not added. Run "node cli.js firewall" from a terminal and accept the prompt.');
+    }
   } catch {
-    return false;
+    log('Firewall rules were not added. Run "node cli.js firewall" from a terminal and accept the prompt.');
+  }
+}
+
+/** Removes the firewall rules that applyFirewallRules() added. */
+function removeFirewallRules({ log = () => {} } = {}) {
+  const script = path.join(ROOT, 'scripts', 'firewall.ps1');
+  if (!IS_WINDOWS || !fs.existsSync(script)) return;
+  log('Removing the Windows Firewall rules...');
+  try {
+    spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Remove', '-NoPause', '-Quiet'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 120000,
+      windowsHide: true,
+    });
+  } catch {
+    // Best effort: the service is already removed.
   }
 }
 

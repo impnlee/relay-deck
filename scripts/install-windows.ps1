@@ -154,27 +154,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # --- Windows Firewall ---------------------------------------------------------
-Write-Step 'Opening Windows Firewall for private and domain networks...'
-try {
-  Get-NetFirewallRule -Group 'impnlee Relay Deck' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-  $programs = @(
-    (Join-Path $Root 'bin\mediamtx.exe'),
-    (Join-Path $Root 'bin\ffmpeg.exe'),
-    (Join-Path $Root 'bin\rtmp2ndi\rtmp2ndi.exe'),
-    $node
-  )
-  $added = 0
-  foreach ($program in $programs) {
-    if (Test-Path -LiteralPath $program) {
-      $name = 'impnlee Relay Deck (' + (Split-Path $program -Leaf) + ')'
-      New-NetFirewallRule -DisplayName $name -Group 'impnlee Relay Deck' -Direction Inbound -Action Allow -Program $program -Profile Domain,Private -Enabled True | Out-Null
-      $added += 1
-    }
-  }
-  Write-Ok "Firewall rules added for $added programs."
-} catch {
-  Write-Host ("    Could not add firewall rules: " + $_.Exception.Message) -ForegroundColor Yellow
-  Write-Host '    Allow node.exe, mediamtx.exe and rtmp2ndi.exe through Windows Defender Firewall on private networks.'
+Write-Step 'Opening Windows Firewall for local networks...'
+$fw = Join-Path $PSScriptRoot 'firewall.ps1'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $fw -NoPause -NoElevate -Quiet
+if ($LASTEXITCODE -ne 0) {
+  Write-Host '    Could not add firewall rules. Run "node cli.js firewall" as Administrator.' -ForegroundColor Yellow
 }
 
 # --- Windows service ----------------------------------------------------------
