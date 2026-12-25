@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply the patch
         run: |
-          cat tmp-patch/up9-0* | base64 -d | gunzip > /tmp/up19.patch
+          cat tmp-patch/up9-0* | base64 -d | gunzip | base64 -d > /tmp/up19.patch
           echo "37cbfeac1accedfd343c3015102e96c717f0409c883ef26436d54a4722a88b46  /tmp/up19.patch" | sha256sum -c -
           git apply --whitespace=nowarn /tmp/up19.patch
           git config user.name "impnlee"
