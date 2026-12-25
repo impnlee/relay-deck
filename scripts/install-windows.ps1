@@ -200,6 +200,7 @@ try {
 }
 $url = "http://localhost:$port/"
 
+$online = $true
 if (-not $SkipService) {
   Write-Step 'Waiting for the dashboard...'
   $online = $false
@@ -213,11 +214,35 @@ if (-not $SkipService) {
     Start-Sleep -Milliseconds 700
   }
   if (-not $online) {
-    Write-Host '    The dashboard did not answer yet. Check run\relay.log and run\impnlee-relay-deck-service.err.log.' -ForegroundColor Yellow
+    Write-Host '    The dashboard did not answer.' -ForegroundColor Yellow
+    try {
+      $serviceText = & $node 'cli.js' 'service' 'status' | Out-String
+      Write-Host '    Windows service state:' -ForegroundColor Yellow
+      foreach ($line in ($serviceText -split "`n")) {
+        if ($line.Trim()) { Write-Host ("      " + $line.TrimEnd()) }
+      }
+    } catch {
+      # The state comes from the logs below.
+    }
+    $logs = @('run\relay.log', 'run\impnlee-relay-deck-service.err.log', 'run\impnlee-relay-deck-service.out.log')
+    foreach ($name in $logs) {
+      $logPath = Join-Path $Root $name
+      if (Test-Path -LiteralPath $logPath) {
+        Write-Host ("    Last lines of " + $name + ":") -ForegroundColor Yellow
+        Get-Content -LiteralPath $logPath -Tail 12 | ForEach-Object { Write-Host ("      " + $_) }
+      }
+    }
   }
 }
 
 Write-Host ''
+if (-not $online) {
+  Write-Host 'impnlee Relay Deck is installed, but the dashboard did not start.' -ForegroundColor Yellow
+  Write-Host ("  Install folder: " + $Root)
+  Write-Host '  Read the log lines above, fix the error, then run this installer again.'
+  Wait-ToClose
+  exit 1
+}
 Write-Host 'impnlee Relay Deck is ready.' -ForegroundColor Green
 Write-Host ("  Dashboard:     " + $url)
 Write-Host ("  Install folder: " + $Root)

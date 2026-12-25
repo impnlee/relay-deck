@@ -24,7 +24,7 @@ const CONFIG_FILE = path.resolve(process.env.CONFIG_FILE || path.join(DATA_DIR, 
 const PORT_ENV = process.env.PORT ? Number(process.env.PORT) : null;
 const PORT_FROM_ENV = Number.isInteger(PORT_ENV) && PORT_ENV >= 1024 && PORT_ENV <= 65535;
 const DASHBOARD_HOST = process.env.HOST || '0.0.0.0';
-const ENGINE_BIN = path.resolve(process.env.MEDIAMTX_PATH || path.join(BIN_DIR, 'mediamtx'));
+const ENGINE_BIN = path.resolve(process.env.MEDIAMTX_PATH || path.join(BIN_DIR, process.platform === 'win32' ? 'mediamtx.exe' : 'mediamtx'));
 const ENGINE_CONFIG = path.join(RUN_DIR, 'mediamtx.yml');
 
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;

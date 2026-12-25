@@ -1,6 +1,6 @@
 {
   "name": "impnlee-relay-deck",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "private": true,
   "description": "Low-latency RTMP ingest for DJI Fly with configurable NDI, SRT and browser outputs for vMix.",
   "type": "module",

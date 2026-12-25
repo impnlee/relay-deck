@@ -37,7 +37,7 @@ The script downloads the latest release and unpacks it to `C:\Program Files\impn
 2. Downloads MediaMTX v1.23.0, FFmpeg 9.1 and the RTMP2NDI NDI sender. It checks each SHA-256 checksum.
 3. Adds Windows Firewall rules for `node.exe`, `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` on private and domain networks.
 4. Installs and starts the Windows service `impnlee-relay-deck`, so impnlee Relay Deck starts at boot, before sign-in, and restarts after a crash.
-5. Waits for the dashboard and opens `http://localhost:5555` in the browser.
+5. Waits for the dashboard and opens `http://localhost:5555` in the browser. If the dashboard does not answer, the installer shows the Windows service state and the last log lines.
 
 To install from the zip instead: unzip `impnlee-relay-deck-<tag>.zip` anywhere and double-click `scripts\Install-Windows.cmd`. It installs in that folder in place.
 
