@@ -1,0 +1,25 @@
+name: Apply patch
+
+on:
+  push:
+    paths:
+      - tmp-patch/trigger.txt
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the patch
+        run: |
+          cat tmp-patch/up9-0* | base64 -d | gunzip > /tmp/up19.patch
+          echo "37cbfeac1accedfd343c3015102e96c717f0409c883ef26436d54a4722a88b46  /tmp/up19.patch" | sha256sum -c -
+          git apply --whitespace=nowarn /tmp/up19.patch
+          git config user.name "impnlee"
+          git config user.email "impnlee@users.noreply.github.com"
+          git add server/index.js scripts/install-windows.ps1 package.json README.md
+          git commit -m "Fix Windows engine path and show installer diagnostics" -m "The server looked for bin/mediamtx without .exe on Windows, so it stopped with 'the MediaMTX engine is missing'. Use mediamtx.exe on Windows. The Windows installer now shows the service state and log lines when the dashboard does not answer." -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push
