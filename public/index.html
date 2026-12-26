@@ -122,24 +122,31 @@
             </div>
             <span class="port-chip" id="ingest-port-chip">RTMP · TCP 1935</span>
           </div>
-          <p class="panel-lede">In DJI Fly, open Transmission > Live Streaming Platforms > RTMP. Enter this address and stream key, then start the livestream.</p>
+          <p class="panel-lede">In DJI Fly, open Transmission > Live Streaming Platforms > RTMP. Enter the RTMP server address and the stream key, then start the livestream.</p>
 
           <div class="field-grid two">
             <div class="copy-field">
-              <span class="copy-label" id="rtmp-address-label">RTMP address</span>
+              <span class="copy-label" id="rtmp-server-label">RTMP server (IP and port)</span>
               <div class="copy-row">
-                <code id="rtmp-address" aria-labelledby="rtmp-address-label">rtmp://…</code>
-                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-address" aria-label="Copy RTMP address" title="Copy RTMP address">
+                <code id="rtmp-server" aria-labelledby="rtmp-server-label">rtmp://…</code>
+                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-server" aria-label="Copy RTMP server address" title="Copy RTMP server address">
                   <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
                 </button>
               </div>
             </div>
             <div class="copy-field">
-              <span class="copy-label" id="rtmp-key-label">Stream key</span>
+              <span class="copy-label" id="rtmp-key-label">Stream key (either one)</span>
               <div class="copy-row">
-                <code id="rtmp-key" aria-labelledby="rtmp-key-label">drone</code>
-                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-key" aria-label="Copy stream key" title="Copy stream key">
+                <code id="rtmp-key" aria-labelledby="rtmp-key-label">live</code>
+                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-key" aria-label="Copy stream key live" title="Copy stream key live">
+                  <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </button>
+              </div>
+              <div class="copy-row key-alt-row">
+                <code id="rtmp-key-alt" aria-labelledby="rtmp-key-label">drone</code>
+                <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-key-alt" aria-label="Copy stream key drone" title="Copy stream key drone">
                   <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
                 </button>
@@ -147,18 +154,7 @@
             </div>
           </div>
 
-          <div class="copy-field full-field">
-            <span class="copy-label" id="rtmp-url-label">Full URL, for apps that take one field</span>
-            <div class="copy-row">
-              <code id="rtmp-url" aria-labelledby="rtmp-url-label">rtmp://…</code>
-              <button type="button" class="icon-btn copy-btn" data-copy-target="rtmp-url" aria-label="Copy full RTMP URL" title="Copy full RTMP URL">
-                <svg class="icon-copy" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
-                <svg class="icon-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <p class="fine-print">Leaving the stream key blank in DJI Fly also works. The feed is accepted at <code id="rtmp-direct">rtmp://…/live</code>.</p>
+          <p class="fine-print">Use stream key <code>live</code> or <code>drone</code>. Both reach the same feed. For example: <code id="rtmp-example">rtmp://…/live</code>.</p>
         </section>
 
         <section class="panel route-panel" aria-labelledby="route-title">
@@ -296,7 +292,7 @@
                 <dt>Hostname</dt><dd id="srt-vmix-host">…</dd>
                 <dt>Port</dt><dd id="srt-vmix-port">8890</dd>
                 <dt>Latency (ms)</dt><dd id="srt-vmix-latency">120</dd>
-                <dt>Stream ID</dt><dd id="srt-vmix-streamid">read:live/drone</dd>
+                <dt>Stream ID</dt><dd id="srt-vmix-streamid">read:live</dd>
               </dl>
               <p class="hint">Latency is the buffer SRT uses to recover lost packets. 120 ms suits a clean LAN. Raise it for Wi-Fi or the internet.</p>
               <div class="notice notice-warn" id="latency-notice" hidden>
@@ -410,13 +406,12 @@
                 <span class="output-glyph" aria-hidden="true">S</span>
                 <div>
                   <h3 id="server-title">Server</h3>
-                  <p class="output-sub">Windows service, updates, restart and reboot</p>
+                  <p class="output-sub">Updates, restart and reboot</p>
                 </div>
               </div>
             </div>
 
             <div class="output-body">
-              <p class="hint" id="service-status" hidden></p>
               <div class="notice-actions">
                 <button type="button" class="btn btn-small" id="restart-app-btn">Restart impnlee Relay Deck</button>
               </div>
@@ -438,11 +433,11 @@
                 </div>
                 <p class="hint">impnlee Relay Deck checks GitHub for a new version when it starts and every 6 hours. With automatic install on, a new version installs and restarts the server when no feed is live. Settings in <code>data/config.json</code> and the downloaded binaries stay.</p>
               </div>
-              <p class="hint">On Windows, install the service to start at boot without sign-in and to control it from Services: <code>node cli.js service install</code>. Open the firewall for LAN clients with <code>node cli.js firewall</code>. To remove the service, run <code>scripts\Uninstall-Windows.cmd</code> or <code>node cli.js service uninstall</code>. In a terminal: <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js service restart</code>, <code>node cli.js reboot --yes</code>.</p>
+              <p class="hint">On Windows, open the firewall for LAN clients with <code>node cli.js firewall</code>. Start with no console window with <code>npm run start-hidden</code> or <code>scripts\start-relay.cmd</code>. In a terminal: <code>node cli.js restart</code>, <code>node cli.js stop</code>, <code>node cli.js reboot --yes</code>.</p>
               <p class="hint" id="server-note"></p>
               <div class="notice notice-warn" id="reboot-notice" hidden>
                 <strong>Reboot the server</strong>
-                <p id="reboot-notice-text">The stream stops and the dashboard goes offline until the computer is back. If the Windows service is installed, impnlee Relay Deck starts again at boot. Otherwise start it by hand after the reboot.</p>
+                <p id="reboot-notice-text">The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.</p>
                 <div class="notice-actions">
                   <button type="button" class="btn btn-small" id="reboot-btn">Reboot server</button>
                 </div>
@@ -469,7 +464,7 @@
                 <button type="button" class="btn btn-small" id="check-ip-btn">Check IP now</button>
                 <span class="hint" id="network-status" role="status" aria-live="polite"></span>
               </div>
-              <p class="hint">The server checks the machine IP every 2 seconds. When the network changes, the links in this dashboard update by themselves. If the public host override is the machine IP, it moves to the new IP too. A hostname or another fixed IP stays the same.</p>
+              <p class="hint">The server checks the machine IP every 5 seconds. When the network changes, the links in this dashboard update by themselves. If the public host override is the machine IP, it moves to the new IP too. A hostname or another fixed IP stays the same.</p>
             </div>
           </details>
         </form>

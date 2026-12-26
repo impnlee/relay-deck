@@ -782,6 +782,9 @@ p {
   justify-content: space-between;
   gap: 8px;
 }
+.copy-row + .copy-row {
+  margin-top: 4px;
+}
 .copy-row code {
   flex: 1 1 auto;
   min-width: 0;

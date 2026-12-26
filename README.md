@@ -20,7 +20,7 @@ The setup script downloads pinned versions of MediaMTX v1.23.0 and FFmpeg. It ch
 - Windows: `bin/mediamtx.exe` and `bin/ffmpeg.exe` (Gyan.dev FFmpeg essentials, about 120 MB).
 - Linux: `bin/mediamtx`, `bin/ffmpeg` (FFmpeg 6.0.1 static) and `bin/ndistreamer` (ndi-streamer 2.0.1, about 170 MB).
 
-On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output). `node cli.js service install` adds the Windows service; it downloads WinSW v2.12.0 (about 18 MB) to `bin/winsw/` on first use. See [Windows service, restart and reboot](#windows-service-restart-and-reboot).
+On Windows, `npm run setup-ndi` adds `bin/rtmp2ndi/rtmp2ndi.exe`, the NDI sender. See [NDI output](#ndi-output). Use `node cli.js firewall` (or `scripts\firewall.ps1`) to open Windows Firewall. Use `npm run start-hidden` (or `scripts\start-hidden.vbs`) to start with no console window.
 
 Re-running `npm run setup` or `npm run setup-ndi` skips binaries that are already in `bin/`. Add `--force` (`npm run setup -- --force`) to download them again.
 
@@ -35,15 +35,15 @@ The script downloads the latest release and unpacks it to `C:\Program Files\impn
 
 1. Installs Node.js 22.24.0 LTS (from nodejs.org, checksum checked, silent) if Node.js 20 or newer is not found.
 2. Downloads MediaMTX v1.23.0, FFmpeg 9.1 and the RTMP2NDI NDI sender. It checks each SHA-256 checksum.
-3. Adds Windows Firewall rules for `node.exe`, `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` on private and domain networks.
-4. Installs and starts the Windows service `impnlee-relay-deck`, so impnlee Relay Deck starts at boot, before sign-in, and restarts after a crash.
-5. Waits for the dashboard and opens `http://localhost:5555` in the browser. If the dashboard does not answer, the installer shows the Windows service state and the last log lines.
+3. Adds Windows Firewall rules for `node.exe`, `mediamtx.exe`, `ffmpeg.exe`, `rtmp2ndi.exe` and the configured ports, on all network profiles (Domain, Private and Public).
+4. Starts impnlee Relay Deck in the background with no console window through `scripts\start-hidden.vbs`. The log goes to `run\relay.log`.
+5. Waits for the dashboard and opens `http://localhost:5555` in the browser. If the dashboard does not answer, the installer shows the last lines of `run\relay.log`.
 
 To install from the zip instead: unzip `impnlee-relay-deck-<tag>.zip` anywhere and double-click `scripts\Install-Windows.cmd`. It installs in that folder in place.
 
-Run the installer again to repair or update. It stops the service, updates the files, reinstalls the service and keeps `data\config.json`.
+Run the installer again to repair or update. It stops a running copy, updates the files and keeps `data\config.json`.
 
-Options for `scripts\install-windows.ps1` (Command Prompt or PowerShell): `-SkipService` (files only), `-NoBrowser`, `-NoPause` (`-NoPause` is for scripts; it stops the script from waiting for Enter), `-Force` (download the binaries again).
+Options for `scripts\install-windows.ps1` (Command Prompt or PowerShell): `-NoBrowser`, `-NoPause` (`-NoPause` is for scripts; it stops the script from waiting for Enter), `-Force` (download the binaries again).
 
 ## Quick start
 
@@ -65,9 +65,9 @@ npm start
 
 Open `http://localhost:5555` on the server, or `http://<server-ip>:5555` from another machine.
 
-The dashboard shows the exact RTMP address and stream key to enter in DJI Fly. The default settings are:
+The dashboard shows the RTMP server address (IP and port) and the stream key to enter in DJI Fly. The default settings are:
 
-- RTMP ingest on TCP port 1935.
+- RTMP server `rtmp://<server-ip>:1935`, with stream key `live` or `drone`.
 - WebRTC on TCP port 8889 and UDP port 8189.
 - Browser output on.
 - SRT output on, UDP port 8890, 120 ms latency.
@@ -100,20 +100,20 @@ The Linux installer checks Node.js 20 or newer, runs `npm run setup` to download
 
 1. Connect the drone controller and the impnlee Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
 2. In DJI Fly, open `GO FLY` → `...` → `Transmission` → `Live Streaming Platforms` → `RTMP`.
-3. Enter the RTMP address shown in the dashboard. The default is `rtmp://<server-ip>:1935/live`.
-4. Enter the stream key. The default is `drone`.
+3. Enter the RTMP server shown in the dashboard: the server IP address and TCP port. The default is `rtmp://<server-ip>:1935`.
+4. Enter the stream key. Use `live` or `drone`. Both work and reach the same feed.
 5. Start the livestream.
 
-The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. impnlee Relay Deck accepts both of these forms:
+The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. impnlee Relay Deck accepts both stream keys:
 
-- With a stream key: `rtmp://<server-ip>:1935/live/drone` (address `rtmp://<server-ip>:1935/live`, key `drone`).
-- Without a stream key: `rtmp://<server-ip>:1935/live` (leave the stream key field blank).
+- Key `live`: `rtmp://<server-ip>:1935/live`.
+- Key `drone`: `rtmp://<server-ip>:1935/drone`.
 
-The dashboard follows whichever path becomes live. The SRT stream ID and NDI input follow the active path. If you change the RTMP port, use the new RTMP address shown in the dashboard.
+The dashboard follows whichever key becomes live. The SRT stream ID and NDI input follow the active path. If you change the RTMP port, use the new RTMP server address shown in the dashboard.
 
 If the controller and vMix must reach the server through another address, open **Addressing** in the dashboard and set **Public host override**. You can also set the `PUBLIC_HOST` environment variable.
 
-impnlee Relay Deck checks the machine IP address every 2 seconds. When the network changes (a Wi-Fi switch, a new DHCP address, or a cable change), the dashboard updates the RTMP, SRT, watch and vMix links without a restart. If **Public host override** is set to the old machine IP, it moves to the new IP and is saved. A hostname or another fixed IP stays the same. Click **Check IP now** in **Addressing** or run `node cli.js ip` to check at once.
+impnlee Relay Deck checks the machine IP address every 5 seconds. When the network changes (a Wi-Fi switch, a new DHCP address, or a cable change), the dashboard updates the RTMP, SRT, watch and vMix links without a restart. If **Public host override** is set to the old machine IP, it moves to the new IP and is saved. A hostname or another fixed IP stays the same. Click **Check IP now** in **Addressing** or run `node cli.js ip` to check at once.
 
 ## Use the outputs in vMix
 
@@ -141,9 +141,9 @@ The sender starts when the NDI output is on and the feed is live. It stops when 
 | Hostname | Server address shown in the card |
 | Port | `8890` |
 | Latency (ms) | `120` |
-| Stream ID | `read:live/drone` |
+| Stream ID | `read:live` (or `read:drone` with stream key `drone`) |
 
-If the feed uses the keyless path, the Stream ID is `read:live`. The dashboard updates the Stream ID and SRT URL automatically.
+The Stream ID is `read:live` when the feed uses stream key `live`, and `read:drone` when it uses `drone`. The dashboard updates the Stream ID and SRT URL automatically.
 
 `Latency (ms)` is the buffer SRT can use to recover lost packets. 120 ms works on a clean LAN. Raise it for Wi-Fi or the internet. impnlee Relay Deck applies the same value as the SRT minimum latency, so keep the vMix value equal to or higher than the dashboard value.
 
@@ -189,7 +189,7 @@ On Windows, NDI uses **RTMP2NDI** (NDI Starter Pack) as the sender. It is a smal
 2. Turn on **NDI** in the dashboard, set the source name, and click **Apply changes**.
 3. In vMix, choose **Add Input → NDI / OMT**.
 
-impnlee Relay Deck starts `rtmp2ndi.exe` on local port 19350 when the feed is live, then forwards the feed to it with FFmpeg copy. RTMP2NDI names the NDI source after its stream key, so vMix lists it as `<computer name> (<source name> <path>)`, for example `relay (DJI Drone live_drone)`. The sender stops when the feed ends or NDI is turned off. Use **Retry NDI** if the sender stops. Set `RTMP2NDI_PATH` to use a different `rtmp2ndi.exe`. Allow `rtmp2ndi.exe` and `mediamtx.exe` through Windows Defender Firewall on private networks so vMix can find the source.
+impnlee Relay Deck starts `rtmp2ndi.exe` on local port 19350 when the feed is live, then forwards the feed to it with FFmpeg copy. RTMP2NDI names the NDI source after its stream key, so vMix lists it as `<computer name> (<source name> <path>)`, for example `relay (DJI Drone live)` or `relay (DJI Drone drone)`. The sender stops when the feed ends or NDI is turned off. Use **Retry NDI** if the sender stops. Set `RTMP2NDI_PATH` to use a different `rtmp2ndi.exe`. Run `node cli.js firewall` so Windows Defender Firewall allows `rtmp2ndi.exe` and `mediamtx.exe` on all profiles, then vMix can find the source.
 
 ## NDI runtime on Linux
 
@@ -231,10 +231,18 @@ The WebRTC player keeps a zero jitter buffer. For the lowest delay, use NDI or W
 What impnlee Relay Deck does for low delay:
 
 - MediaMTX runs without HLS, recording, transcoding or a read buffer. It passes RTMP packets to the outputs as they arrive. WebRTC uses UDP only on the local network.
-- The server reconciles outputs every 250 ms, so the NDI sender and the browser audio converter start close to the moment the feed goes live.
+- The server reconciles outputs on every poll. It polls every 250 ms while a feed is live or just changed, and wakes at once on an RTMP connect or publish line in the engine log. The NDI sender and the browser audio converter start close to the moment the feed goes live.
 - FFmpeg (the browser audio converter and the Windows NDI forward) runs with `-fflags nobuffer`, a 0.5 s probe (`-analyzeduration 500000 -probesize 500000`), live RTMP (`-rtmp_buffer 0 -rtmp_live live`), no interleave wait (`-max_interleave_delta 0`) and TCP no-delay (`-tcp_nodelay 1`) on the local Windows NDI forward. Video is copied, never re-encoded. Opus uses its low-delay mode (`-application lowdelay`).
 - On Windows, RTMP2NDI runs with `--delay 0` (its default).
 - The browser player uses a zero jitter buffer.
+
+What impnlee Relay Deck does for low CPU and GPU use:
+
+- The server polls the engine once per second when idle and reads the engine global config only every 15 seconds. It polls every 250 ms while a feed is live.
+- The NDI runtime check runs only while the NDI output is on. Its result is cached for 30 seconds.
+- The dashboard stops its state polling and closes the WebRTC preview while the browser tab is hidden, then reconnects when the tab is visible. The `/watch` page polls every 5 seconds while it plays.
+- Fonts and images are cached by the browser for one day. HLS, recording, metrics and pprof stay off.
+- Video is never re-encoded on the server. Decoding happens in the viewer, in hardware where the browser allows it.
 
 Check it from the terminal:
 
@@ -243,35 +251,25 @@ node cli.js latency
 node cli.js latency --json
 ```
 
-## Windows service, restart and reboot
+## Restart, firewall and reboot
 
-The dashboard **Server** card and the CLI control the Windows service, updates, restart and reboot. The old autostart feature (Startup folder shortcut and the Linux systemd unit) was removed in v1.9.0. On Windows, install the Windows service to start at boot.
+The dashboard **Server** card and the CLI control updates, restart and reboot. Autostart (Startup folder shortcut and the Linux systemd unit) and the Windows service were removed. Start impnlee Relay Deck by hand, or with no console window with `npm run start-hidden`, `scripts\start-relay.cmd` or the one-click Windows installer.
 
-### Windows service (starts at boot, before sign-in)
+### Windows Firewall
 
-Windows can run impnlee Relay Deck as a real Windows service. It uses [WinSW](https://github.com/winsw/winsw) v2.12.0 as the service wrapper. The wrapper is downloaded on first use to `bin/winsw/impnlee-relay-deck-service.exe` and its checksum is checked.
+Run `node cli.js firewall` (or `npm run firewall`) to add inbound allow rules in group **impnlee Relay Deck**. The rules cover `mediamtx.exe`, `ffmpeg.exe`, `rtmp2ndi.exe` and `node.exe`, plus port rules for RTMP (TCP 1935), the dashboard (TCP 5555), WebRTC (TCP 8889 and UDP 8189) and SRT (UDP 8890). The rules read the saved ports from `data\config.json` and use all network profiles (Domain, Private and Public). Windows often marks a phone hotspot or a network without internet as **Public**, and a Private-only rule does not apply there. Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\firewall.ps1 -Remove` to remove the rules. Run `node cli.js firewall` again after you change a port.
 
-```bat
-node cli.js service install
-node cli.js service status
-node cli.js service restart
-node cli.js service stop
-node cli.js service start
-node cli.js firewall
-node cli.js service uninstall
-```
+### Start hidden
 
-- **Install**: run `node cli.js service install` in a terminal, or `npm run service -- install`, or use the one-click Windows setup. Windows shows a User Account Control prompt; accept it. The installer writes `bin/winsw/impnlee-relay-deck-service.xml`, installs the service `impnlee-relay-deck` (display name **impnlee Relay Deck**), starts it and adds the Windows Firewall rules. If the service is already installed, the command stops it, removes it and installs it again from the current folder, so settings and node.exe path are updated.
-- **Runs as**: `LocalSystem` (the Windows default). It starts at boot before anyone signs in. The service sets `RELAY_SERVICE=1` for the server.
-- **Restart after a crash or restart request**: WinSW starts the service again 5 seconds after a non-zero exit. The **Restart impnlee Relay Deck** button and `node cli.js service restart` use this one path. The server stops the engine and exits with code 1, and the service manager starts it again once. It does not start two copies.
-- **One copy only**: at start the server checks if another copy already answers on the dashboard port. If it does, the copy stops without touching the engine. This stops two copies from fighting for the ports.
-- **Stop cleanly**: on a service stop, WinSW runs `node cli.js stop`, so MediaMTX, FFmpeg and rtmp2ndi stop cleanly. If a hard stop leaves a process behind, the next service start removes leftover `mediamtx.exe`, `ffmpeg.exe` and `rtmp2ndi.exe` from this folder's `bin/` before it starts the engine.
-- **Service logs**: WinSW writes `run/impnlee-relay-deck-service.*.log` (stdout and stderr), rolled at 10 MB with 4 old files.
-- **Controls**: the dashboard **Server** card shows the service state. The **Restart impnlee Relay Deck** button restarts the service when the server runs as the service. From a terminal, use `node cli.js service restart` (or `sc start impnlee-relay-deck` / `sc stop impnlee-relay-deck` from an elevated prompt).
-- **Firewall**: run `node cli.js firewall` (or use the one-click Windows setup) to add inbound allow rules in group **impnlee Relay Deck**. The rules cover `mediamtx.exe`, `ffmpeg.exe`, `rtmp2ndi.exe` and `node.exe`, plus port rules for RTMP (TCP 1935), the dashboard (TCP 5555), WebRTC (TCP 8889 and UDP 8189) and SRT (UDP 8890). The rules use all network profiles (Domain, Private and Public). Windows often marks a phone hotspot or a network without internet as **Public**, and a Private-only rule does not apply there.
-- **Uninstall**: double-click `scripts\Uninstall-Windows.cmd`, or run `node cli.js service uninstall`. It stops and removes the service, removes the firewall rules, removes an old Startup shortcut and removes the WinSW wrapper files. It keeps `data\config.json` and the binaries in `bin\`.
-- **Reboot**: `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5`. With the service installed, impnlee Relay Deck starts again at boot without sign-in.
-- **Dashboard address**: use the LAN IP or `http://localhost:<serverPort>` (default 5555). The service uses `data/config.json`, not `PORT` or other shell variables.
+`npm run start-hidden` and `scripts\start-relay.cmd` run `scripts\start-hidden.vbs`. It starts `node server\index.js` with no console window and writes the log to `run\relay.log`. The Windows installer uses the same script. Only one copy runs: at start the server checks if another copy already answers on the dashboard port. If it does, the copy stops without touching the engine.
+
+### Restart and stop
+
+The **Restart impnlee Relay Deck** button and `node cli.js restart` stop the engine and outputs, then start a new detached `node server\index.js` on the saved server port. The log goes to `run\relay.log`. The page waits, then reloads.
+
+### Reboot
+
+The **Reboot server** button, `POST /api/reboot` and `node cli.js reboot` run `shutdown /r /t 5` on Windows. On Linux, reboot needs root or a sudo rule for `systemctl reboot`. After the reboot, start impnlee Relay Deck by hand or with `scripts\start-relay.cmd`.
 
 ### Updates
 
@@ -279,14 +277,13 @@ node cli.js service uninstall
 - **Auto update**: on by default (`"autoUpdate": true` in `data/config.json`). When a newer version exists and no feed is live, impnlee Relay Deck downloads, checks and installs it, then restarts. If a feed is live, it waits until the feed stops. Turn it off with the **Install updates automatically** switch or set `"autoUpdate": false`.
 - **Manual install**: click **Install version X** in the **Server** card, or run `node cli.js update`. A live feed stops when the server restarts. The dashboard asks first.
 - **Checksum**: every update zip is checked against the release `.zip.sha256` file before any file changes. A missing or wrong checksum stops the update and shows an error.
-- **What stays**: `data/config.json`, `bin/`, `run/`, `.git/` and `node_modules/` are not replaced. The update copies the tracked project files over the install folder, removes old project files that the new version no longer has, and restarts impnlee Relay Deck. The file list is kept in `.relay-deck-files.json` in the install folder. On Linux, the update keeps the executable bit on scripts such as `scripts/install.sh`. The Windows service restart uses the same WinSW path as the restart button.
+- **What stays**: `data/config.json`, `bin/`, `run/`, `.git/` and `node_modules/` are not replaced. The update copies the tracked project files over the install folder, removes old project files that the new version no longer has, and restarts impnlee Relay Deck. The file list is kept in `.relay-deck-files.json` in the install folder. On Linux, the update keeps the executable bit on scripts such as `scripts/install.sh`.
 - **Offline install**: `node cli.js update` works without a running server. It installs the files and prints that a restart is needed.
 
 ### Dashboard
 
-- **Windows service** line (Windows only): shows if the service is installed, running and if this server runs as the service. When it is not installed, it shows the install command `node cli.js service install`.
-- **Restart impnlee Relay Deck**: stops the engine and outputs, then starts the server again on the saved server port. It works with or without a port change. As a Windows service, it restarts through WinSW (`restart!`). Without the service, it starts a new detached `node server\index.js` and writes to `run/relay.log`. The page waits, then reloads.
-- **Reboot server**: the button asks for confirmation, then reboots the computer. The stream stops and the dashboard goes offline until the computer is back. With the Windows service installed, impnlee Relay Deck starts again at boot. Without the service, start it by hand after the reboot.
+- **Restart impnlee Relay Deck**: stops the engine and outputs, then starts the server again on the saved server port. It works with or without a port change. It starts a new detached `node server\index.js` and writes to `run/relay.log`. The page waits, then reloads.
+- **Reboot server**: the button asks for confirmation, then reboots the computer. The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.
 - **Software update**: the **Server** card shows the current version and the last check time. It checks GitHub for a new release when impnlee Relay Deck starts and every 6 hours. **Check for updates** checks at once. When a newer version exists, **Install version X** downloads the release zip, checks its SHA-256 checksum, copies the new files over the install folder, removes files that the old version had and the new version dropped, keeps `data/config.json`, `bin/` and `run/`, keeps the executable bit on Linux scripts, and restarts impnlee Relay Deck. The page reloads when the new version answers. **Install updates automatically** (default on) starts the install by itself when no feed is live, so an update never cuts a live stream. If a feed is live, the automatic install waits until the feed stops. In a terminal, use `node cli.js update` or `node cli.js update --check`.
 
 ### CLI
@@ -295,19 +292,15 @@ Run `node cli.js <command>` in the install folder (or `npm run cli -- <command>`
 
 | Command | What it does |
 | --- | --- |
-| `node cli.js status` | Shows the dashboard address, if the server answers, and the Windows service state. |
-| `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. It works with or without a port change. In the Windows service, it restarts the service. |
+| `node cli.js status` | Shows the dashboard address and if the server answers. |
+| `node cli.js restart` | Restarts impnlee Relay Deck on the saved server port, then waits until it answers. It works with or without a port change. |
 | `node cli.js ip` | Shows the machine LAN IP and the host that the links use. It checks the running server; without a running server it checks this machine only. Add `--json` for machine-readable output. |
 | `node cli.js update` | Checks GitHub for a newer release, checks its checksum, installs it and restarts impnlee Relay Deck. When the server is not running, it installs the files only. Add `--check` to check without installing, and `--json` for machine-readable output. |
 | `node cli.js stop` | Stops impnlee Relay Deck and the engine cleanly. |
-| `node cli.js service` | Shows the Windows service state. Same as `node cli.js service status`. |
 | `node cli.js firewall` | Adds the Windows Firewall rules for the server programs and ports on all network profiles. Needs the User Account Control prompt. |
-| `node cli.js service install` | Downloads WinSW if needed, installs the Windows service `impnlee-relay-deck`, starts it and adds the firewall rules. Needs the User Account Control prompt. |
-| `node cli.js service uninstall` | Stops and removes the Windows service and its firewall rules. Or double-click `scripts\Uninstall-Windows.cmd`. |
-| `node cli.js service start\|stop\|restart` | Controls the Windows service. |
 | `node cli.js reboot` | Asks, then reboots the computer. Add `--yes` to skip the question. |
 
-Add `--json` after `status`, `ip`, `update`, `restart`, `stop`, `firewall`, `service` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`). `npm run service -- install` is the same as `node cli.js service install`.
+Add `--json` after `status`, `ip`, `update`, `restart`, `stop`, `firewall` or `reboot` for machine-readable output. The CLI reads the server port from `data/config.json` (or `PORT`).
 
 ## Configuration
 
@@ -348,7 +341,7 @@ Applied changes use hot reload. impnlee Relay Deck writes the config file and se
 
 - Changing WebRTC ports, SRT settings, browser output, NDI settings, or the public host keeps the active RTMP ingest connected. Open browser viewers reconnect after WebRTC restarts.
 - Changing the RTMP port moves the RTMP listener without restarting impnlee Relay Deck or MediaMTX. MediaMTX closes the current RTMP connection when its listen port changes. If a feed was live, the dashboard shows a warning with the new DJI Fly address. Update DJI Fly and start the stream again.
-- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart impnlee Relay Deck** button. The same button is always in the **Server** card; it also restarts the server on the same port. The button stops impnlee Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on that port. Without the Windows service, the restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart impnlee Relay Deck yourself. Until the restart, the current port keeps working.
+- Changing the server port saves the new value but does not move the running dashboard. After you apply the change, the restart notice shows a **Restart impnlee Relay Deck** button. The same button is always in the **Server** card; it also restarts the server on the same port. The button stops impnlee Relay Deck cleanly, starts it again on the saved server port, and opens the dashboard on that port. The restart writes its log to `run/relay.log`. If `PORT` is set, the restart drops it and uses the saved server port. You can also restart impnlee Relay Deck yourself. Until the restart, the current port keeps working.
 - Changing the NDI name restarts the NDI sender.
 
 Old config files without a `ports` object still load. Missing port values use their defaults.
@@ -375,10 +368,10 @@ After `npm run setup`, send a 720p30 H.264 + AAC test feed that looks like the D
 
 ```bash
 npm run test-signal -- 60
-npm run test-signal -- 60 live
+npm run test-signal -- 60 drone
 ```
 
-The first command publishes to `/live/drone`. The second publishes to `/live` without a stream key. The dashboard, SRT output and browser output work with this feed. NDI still needs the NDI runtime.
+The first command publishes with stream key `live` to `/live`. The second publishes with stream key `drone` to `/drone`. The dashboard, SRT output and browser output work with this feed. NDI still needs the NDI runtime.
 
 If you changed the RTMP port, tell the test script which port to use:
 
@@ -389,7 +382,7 @@ RELAY_RTMP_PORT=1936 npm run test-signal -- 60
 ## How it works
 
 ```text
-DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/drone or /live
+DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live or /drone
                         │
                         ├── SRT output ──▶ vMix (SRT Caller)
                         │
@@ -399,7 +392,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 ```
 
 - `server/index.js` runs the HTTP server, API and process coordination.
-- `server/host.js` handles reboot. `server/service-windows.js` installs, controls and removes the Windows service through WinSW, and adds the firewall rules. `scripts/firewall.ps1` adds or removes the Windows Firewall rules. `scripts/uninstall-windows.ps1` and `scripts/Uninstall-Windows.cmd` remove the service. `server/ndi-windows.js` runs RTMP2NDI and the FFmpeg forward for NDI on Windows. `cli.js` is the command line.
+- `server/host.js` handles reboot. `scripts/firewall.ps1` adds or removes the Windows Firewall rules. `scripts/start-hidden.vbs` starts the server on Windows with no console window. `scripts/start-hidden.js` does the same on Linux. `server/ndi-windows.js` runs RTMP2NDI and the FFmpeg forward for NDI on Windows. `cli.js` is the command line.
 - `server/mediamtx.js` writes the MediaMTX config, starts the engine, and reads its state through the local control API.
 - `server/outputs.js` manages the NDI sender and the FFmpeg audio converter.
 - `server/state.js` builds the dashboard state from the engine, active ingest path and output processes.
@@ -408,7 +401,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live/d
 - `scripts/test-signal.js` sends the test feed on Windows and Linux.
 - `scripts/setup.js` downloads the binaries for the current system. `scripts/setup-ndi.js` adds the Windows NDI sender.
 
-The server polls the engine every 250 ms and reconciles the outputs on each poll. The dashboard polls the state once per second.
+The server polls the engine every 250 ms while a feed is live or just changed and once per second when idle. An RTMP connect or publish line in the engine log wakes it at once. It reconciles the outputs on each poll. The dashboard polls the state once per second and stops polling and the preview while its tab is hidden. The `/watch` page polls every 5 seconds while it plays.
 
 ## Troubleshooting
 
@@ -418,21 +411,21 @@ The browser needs the configured WebRTC media UDP port (default 8189) to reach t
 **DJI Fly will not connect on a local network.**
 Check these points in order:
 1. Run `node cli.js firewall` (or the one-click Windows setup) so Windows Firewall allows `mediamtx.exe`, `node.exe` and the RTMP port. The rules now cover the **Public** profile too. Windows often marks a phone hotspot or a network without internet as Public.
-2. Open the dashboard on the server. Check the RTMP address and stream key. In DJI Fly use the RTMP address `rtmp://<server-ip>:1935/live` and the stream key `drone`. If the app takes one field, use `rtmp://<server-ip>:1935/live/drone`.
+2. Open the dashboard on the server. Check the RTMP server address and stream key. In DJI Fly use the RTMP server `rtmp://<server-ip>:1935` and stream key `live` or `drone`.
 3. Run `node cli.js ip`. If the machine IP is from a virtual adapter (for example `Local Area Connection* 10`, a VPN or Wi-Fi Direct), set **Public host override** to the real LAN IP of the Wi-Fi or Ethernet adapter.
 4. The controller and the server must be on the same network. Some DJI Fly versions need internet on the controller to start an RTMP stream. A phone hotspot with mobile data works for this.
 5. Check that the RTMP listener is up: the dashboard card shows RTMP listening on TCP 1935, and `netstat -ano | findstr :1935` shows a LISTENING line.
-6. Run `node cli.js service status`. Only one copy must run. The server now stops a second copy before it can take over the ports.
+6. Check that only one copy runs: open `http://localhost:5555/healthz`. A second copy stops by itself before it can take over the ports.
 7. Send a test feed from the server itself: `npm run test-signal -- 60`. If that works, the server and engine are fine and the issue is the network path from the controller to the server.
 
 **The feed stopped after I changed the RTMP port.**
 This is expected. MediaMTX closes the current RTMP connection when the listen port changes. Update DJI Fly with the new RTMP address from the dashboard, then start the stream again. Changes to SRT, WebRTC and NDI settings do not stop the RTMP feed.
 
 **The Restart impnlee Relay Deck button did not reopen the dashboard.**
-Read the message on the page. A new server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the saved address manually and check `run/relay.log` (or `run/impnlee-relay-deck-service.*.log` when it runs as the Windows service) for the error.
+Read the message on the page. A new server port must be free when you click the button; if it is busy, impnlee Relay Deck refuses the restart and keeps running on the current port. If impnlee Relay Deck did stop but the page did not reopen, open the saved address manually and check `run/relay.log` for the error.
 
-**The Windows service does not start, or the dashboard does not answer after `service install`.**
-Run `node cli.js service status`. If it says installed, stopped, start it from Services (`services.msc`) or with `node cli.js service start`. Read `run/impnlee-relay-deck-service.err.log` for the server error. Check that `bin/mediamtx.exe` and `bin/ffmpeg.exe` exist (run `npm run setup`, or run the Windows installer again). If the service was installed from a folder that moved later, run the Windows installer again, or `node cli.js service install`: it updates the service to the current folder. Check that another copy is not already using the ports. Run `node cli.js firewall` so the inbound rules exist. If the service turns off and on, read `run/impnlee-relay-deck-service.err.log`: a second copy now stops without touching the engine.
+**The dashboard does not answer after Windows setup or `start-hidden.vbs`.**
+Read the last lines of `run\relay.log` for the server error. Check that `bin\mediamtx.exe` and `bin\ffmpeg.exe` exist (run `npm run setup`, or run the Windows installer again). Check that another copy is not already using the ports (`node cli.js status`). Run `node cli.js firewall` so the inbound rules exist. If the server was started from a folder that moved, run the Windows installer again or `scripts\start-relay.cmd` from the new folder.
 
 **Windows: child windows appear when the server starts hidden.**
 The server starts `mediamtx.exe` and `ffmpeg.exe` hidden. If a console window still shows, update to this version; older versions did not hide child processes on Windows.

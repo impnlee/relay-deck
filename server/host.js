@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 
-// Host control: reboot. Autostart (Startup folder shortcut and systemd enable)
-// was removed. On Windows, the Windows service starts the server at boot.
+// Host control: reboot. Autostart and the Windows service were removed.
+// Start impnlee Relay Deck by hand or with scripts/start-hidden.vbs on Windows.
 
 const SYSTEMCTL = '/usr/bin/systemctl';
 const SUDO = '/usr/bin/sudo';

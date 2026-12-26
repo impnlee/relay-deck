@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { effectivePublicHost, loadConfig } from './server/config.js';
 import { canReboot, rebootHost } from './server/host.js';
 import { detectLanHost } from './server/network.js';
-import { getServiceState, installService, serviceControl, uninstallService } from './server/service-windows.js';
 import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './server/update.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -28,15 +27,11 @@ Commands:
   stop                Stop impnlee Relay Deck.
   latency             Check the settings that add delay to the streams.
   firewall            Open Windows Firewall for the server programs and ports.
-  service             Show the Windows service state.
-  service install     Install the Windows service. It starts at boot, before sign-in.
-  service uninstall   Remove the Windows service and its firewall rules.
-  service start|stop|restart   Control the Windows service.
   reboot              Reboot the computer. Asks first.
   help                Show this help.
 
 Options:
-  --json              Print machine-readable JSON (status, ip, update, service, firewall, reboot).
+  --json              Print machine-readable JSON (status, ip, update, firewall, reboot).
   --yes               Do not ask before reboot.
 `;
 
@@ -71,19 +66,6 @@ async function waitForHealth(port, timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
   return false;
-}
-
-function printService(state) {
-  if (!state.supported) {
-    console.log('Windows service: not available on this system.');
-    return;
-  }
-  const label = state.installed ? (state.running ? 'installed and running' : 'installed, stopped') : 'not installed';
-  console.log(`Windows service impnlee-relay-deck: ${label}.`);
-  if (state.serviceMode) console.log('This process runs as the Windows service.');
-  if (!state.installed) {
-    console.log('Install it with "node cli.js service install". It starts at boot, before sign-in.');
-  }
 }
 
 async function cmdLatency(asJson) {
@@ -125,7 +107,6 @@ async function cmdStatus(asJson) {
     // Not reachable.
   }
   const reboot = await canReboot();
-  const service = await getServiceState();
   const info = {
     root: ROOT,
     host: os.hostname(),
@@ -133,9 +114,6 @@ async function cmdStatus(asJson) {
     dashboard: `http://${os.hostname()}:${port}`,
     online,
     engineOnline: Boolean(health?.engineOnline),
-    serviceInstalled: service.installed,
-    serviceRunning: service.running,
-    serviceMode: service.serviceMode,
     rebootAllowed: reboot.allowed,
   };
   if (asJson) {
@@ -144,7 +122,6 @@ async function cmdStatus(asJson) {
   }
   console.log(`impnlee Relay Deck in ${ROOT}`);
   console.log(`Dashboard: http://${os.hostname()}:${port} (${online ? 'running' : 'not reachable'})`);
-  if (service.supported) printService(service);
   if (!reboot.allowed) console.log(`Reboot: ${reboot.reason}`);
   return 0;
 }
@@ -187,7 +164,7 @@ async function cmdIp(asJson) {
   console.log(`Links use: ${network.displayHost}`);
   if (network.changed) console.log(`The address changed from ${network.previousDetectedHost} to ${network.detectedHost}.`);
   if (network.checkedLocally) console.log('The server is not reachable, so this check ran on this machine only.');
-  console.log('The server checks the machine IP every 2 seconds and updates the links when it changes.');
+  console.log('The server checks the machine IP every 5 seconds and updates the links when it changes.');
   return 0;
 }
 
@@ -386,57 +363,6 @@ async function cmdFirewall(asJson) {
   return ok ? 0 : 1;
 }
 
-async function cmdService(args, asJson) {
-  const action = args[1] || 'status';
-  if (process.platform !== 'win32') {
-    const message = 'The Windows service is available on Windows only.';
-    if (asJson) console.log(JSON.stringify({ ok: false, error: message }));
-    else console.error(message);
-    return 1;
-  }
-  const log = asJson ? () => {} : (line) => console.log(line);
-  const finish = (result, successMessage) => {
-    if (!result.ok) {
-      if (asJson) console.log(JSON.stringify({ ok: false, error: result.error }));
-      else console.error(result.error);
-      return 1;
-    }
-    if (asJson) {
-      console.log(JSON.stringify({ ok: true }));
-    } else if (successMessage) {
-      console.log(successMessage);
-    }
-    return 0;
-  };
-
-  if (action === 'status') {
-    const state = await getServiceState();
-    if (asJson) console.log(JSON.stringify(state, null, 2));
-    else printService(state);
-    return 0;
-  }
-  if (action === 'install') {
-    const result = await installService({ log });
-    if (!result.ok) return finish(result);
-    const message = [
-      'The Windows service is installed and running.',
-      'It starts at boot, before sign-in, and restarts after a crash.',
-      `Dashboard: http://localhost:${configPort()}`,
-    ];
-    return finish(result, message.join('\n'));
-  }
-  if (action === 'uninstall') {
-    const result = await uninstallService({ log });
-    return finish(result, 'The Windows service is removed. Start impnlee Relay Deck with "npm run start-hidden" or "npm start".');
-  }
-  if (action === 'start' || action === 'stop' || action === 'restart') {
-    const result = await serviceControl(action, { log });
-    return finish(result, `The Windows service is ${action === 'stop' ? 'stopped' : action === 'start' ? 'running' : 'restarted'}.`);
-  }
-  console.error(`Unknown service action: ${action}. Use status, install, uninstall, start, stop or restart.`);
-  return 1;
-}
-
 async function ask(question) {
   if (!process.stdin.isTTY) return false;
   process.stdout.write(question);
@@ -487,7 +413,6 @@ async function main() {
   if (command === 'restart') return cmdRestart(asJson);
   if (command === 'stop') return cmdStop(asJson);
   if (command === 'firewall') return cmdFirewall(asJson);
-  if (command === 'service') return cmdService(args, asJson);
   if (command === 'reboot') return cmdReboot(args, asJson);
   console.error(`Unknown command: ${command}\n`);
   console.error(HELP);

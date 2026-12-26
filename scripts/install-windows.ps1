@@ -4,18 +4,16 @@
 # It installs everything impnlee Relay Deck needs:
 #   1. Node.js 22 LTS, if Node.js 20 or newer is not found (Microsoft Installer, silent)
 #   2. MediaMTX v1.23.0, FFmpeg 9.1 and the RTMP2NDI NDI sender (checksum checked)
-#   3. Windows Firewall rules for private and domain networks
-#   4. The Windows service impnlee-relay-deck, started at boot before sign-in
+#   3. Windows Firewall rules for all network profiles (Domain, Private and Public)
+#   4. Starts impnlee Relay Deck in the background with no console window
 # Then it opens the dashboard in the browser.
 # Options:
 #   -NoPause       Do not wait for Enter at the end.
-#   -SkipService   Install the files only; do not install the Windows service.
 #   -NoBrowser     Do not open the dashboard in the browser.
 #   -Force         Download the binaries again, even if they are already present.
 [CmdletBinding()]
 param(
   [switch]$NoPause,
-  [switch]$SkipService,
   [switch]$NoBrowser,
   [switch]$Force
 )
@@ -57,11 +55,10 @@ function Test-Admin {
 }
 
 # --- Administrator rights -----------------------------------------------------
-# The Windows service and the firewall rules need Administrator rights.
+# The firewall rules and the Node.js installer need Administrator rights.
 if (-not (Test-Admin)) {
   Write-Step 'Requesting Administrator rights. Accept the Windows prompt.'
   $psArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'))
-  if ($SkipService) { $psArgs += '-SkipService' }
   if ($NoBrowser) { $psArgs += '-NoBrowser' }
   if ($Force) { $psArgs += '-Force' }
   try {
@@ -161,17 +158,22 @@ if ($LASTEXITCODE -ne 0) {
   Write-Host '    Could not add firewall rules. Run "node cli.js firewall" as Administrator.' -ForegroundColor Yellow
 }
 
-# --- Windows service ----------------------------------------------------------
-if ($SkipService) {
-  Write-Step 'Skipping the Windows service (-SkipService).'
-  Write-Host '    Start impnlee Relay Deck with "npm run start-hidden" or install the service later with "node cli.js service install".'
-} else {
-  Write-Step 'Installing the Windows service impnlee-relay-deck...'
-  & $node 'cli.js' 'service' 'install'
-  if ($LASTEXITCODE -ne 0) {
-    Fail 'The Windows service could not be installed. Check the message above, then run "node cli.js service install".'
-  }
+# --- Start in the background --------------------------------------------------
+# Stop a copy that is already running, so the files that are in place now start.
+try {
+  & $node 'cli.js' 'stop' 2>$null | Out-Null
+  Start-Sleep -Milliseconds 1500
+} catch {
+  # No copy was running.
 }
+
+Write-Step 'Starting impnlee Relay Deck in the background (no console window)...'
+$vbs = Join-Path $PSScriptRoot 'start-hidden.vbs'
+if (-not (Test-Path -LiteralPath $vbs)) {
+  Fail 'scripts\start-hidden.vbs is missing. Unzip the release again.'
+}
+$wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+Start-Process -FilePath $wscript -ArgumentList @('//B', '//Nologo', ('"' + $vbs + '"')) -WorkingDirectory $Root
 
 # --- Dashboard ----------------------------------------------------------------
 $port = 5555
@@ -184,38 +186,23 @@ try {
 }
 $url = "http://localhost:$port/"
 
-$online = $true
-if (-not $SkipService) {
-  Write-Step 'Waiting for the dashboard...'
-  $online = $false
-  for ($i = 0; $i -lt 30; $i++) {
-    try {
-      $response = Invoke-WebRequest -Uri ($url + 'healthz') -UseBasicParsing -TimeoutSec 3
-      if ($response.StatusCode -eq 200) { $online = $true; break }
-    } catch {
-      # The service is still starting.
-    }
-    Start-Sleep -Milliseconds 700
+Write-Step 'Waiting for the dashboard...'
+$online = $false
+for ($i = 0; $i -lt 30; $i++) {
+  try {
+    $response = Invoke-WebRequest -Uri ($url + 'healthz') -UseBasicParsing -TimeoutSec 3
+    if ($response.StatusCode -eq 200) { $online = $true; break }
+  } catch {
+    # The server is still starting.
   }
-  if (-not $online) {
-    Write-Host '    The dashboard did not answer.' -ForegroundColor Yellow
-    try {
-      $serviceText = & $node 'cli.js' 'service' 'status' | Out-String
-      Write-Host '    Windows service state:' -ForegroundColor Yellow
-      foreach ($line in ($serviceText -split "`n")) {
-        if ($line.Trim()) { Write-Host ("      " + $line.TrimEnd()) }
-      }
-    } catch {
-      # The state comes from the logs below.
-    }
-    $logs = @('run\relay.log', 'run\impnlee-relay-deck-service.err.log', 'run\impnlee-relay-deck-service.out.log')
-    foreach ($name in $logs) {
-      $logPath = Join-Path $Root $name
-      if (Test-Path -LiteralPath $logPath) {
-        Write-Host ("    Last lines of " + $name + ":") -ForegroundColor Yellow
-        Get-Content -LiteralPath $logPath -Tail 12 | ForEach-Object { Write-Host ("      " + $_) }
-      }
-    }
+  Start-Sleep -Milliseconds 700
+}
+if (-not $online) {
+  Write-Host '    The dashboard did not answer.' -ForegroundColor Yellow
+  $logPath = Join-Path $Root 'run\relay.log'
+  if (Test-Path -LiteralPath $logPath) {
+    Write-Host '    Last lines of run\relay.log:' -ForegroundColor Yellow
+    Get-Content -LiteralPath $logPath -Tail 12 | ForEach-Object { Write-Host ("      " + $_) }
   }
 }
 
@@ -230,10 +217,8 @@ if (-not $online) {
 Write-Host 'impnlee Relay Deck is ready.' -ForegroundColor Green
 Write-Host ("  Dashboard:     " + $url)
 Write-Host ("  Install folder: " + $Root)
-if (-not $SkipService) {
-  Write-Host '  Start at boot: on (Windows service impnlee-relay-deck, before sign-in)'
-  Write-Host '  Check state:   node cli.js status'
-}
+Write-Host '  Start hidden:  scripts\start-relay.cmd or npm run start-hidden'
+Write-Host '  Check state:   node cli.js status'
 if (-not $NoBrowser) {
   try { Start-Process $url } catch { }
 }

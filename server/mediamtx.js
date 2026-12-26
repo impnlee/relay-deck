@@ -6,9 +6,11 @@ import { effectivePublicHost } from './config.js';
 
 export const ENGINE_API = 'http://127.0.0.1:9997';
 export const RTSP_LOCAL_PORT = 8554;
-export const STREAM_KEY = 'drone';
-export const INGEST_BASE_PATH = 'live';
-export const INGEST_PATHS = [`live/${STREAM_KEY}`, 'live'];
+// DJI Fly takes an RTMP server address (IP and port) and a stream key.
+// Both keys below reach the same feed: rtmp://<ip>:<port>/live or /drone.
+export const STREAM_KEYS = ['live', 'drone'];
+export const DEFAULT_STREAM_KEY = STREAM_KEYS[0];
+export const INGEST_PATHS = STREAM_KEYS;
 export const BROWSER_PATH = 'live_webrtc';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -81,12 +83,13 @@ ${INGEST_PATHS.map((name) => `  ${name}:\n    source: publisher`).join('\n')}
 }
 
 export class MediaMtx {
-  constructor({ binPath, runDir, configPath, config, onLog = () => {} }) {
+  constructor({ binPath, runDir, configPath, config, onLog = () => {}, onActivity = () => {} }) {
     this.binPath = binPath;
     this.runDir = runDir;
     this.configPath = configPath;
     this.config = config;
     this.onLog = onLog;
+    this.onActivity = onActivity;
 
     this.child = null;
     this.stopping = false;
@@ -100,6 +103,24 @@ export class MediaMtx {
     this._apiError = null;
     this._logError = null;
     this._logLines = [];
+    this._globalFetchedAt = 0;
+    this._globalStale = true;
+    this._activityTimer = null;
+  }
+
+  // Wakes the server at once on an RTMP connect or publish, so the idle poll
+  // can stay slow without adding delay to the output start.
+  _signalActivity() {
+    if (this._activityTimer) return;
+    this._activityTimer = setTimeout(() => {
+      this._activityTimer = null;
+      try {
+        this.onActivity();
+      } catch {
+        // The activity callback must not stop the log reader.
+      }
+    }, 60);
+    this._activityTimer.unref?.();
   }
 
   getSnapshot() {
@@ -129,6 +150,7 @@ export class MediaMtx {
     this._writeConfig();
     this._logError = null;
     this._apiError = null;
+    this._globalStale = true;
 
     const child = spawn(this.binPath, [this.configPath], {
       cwd: this.runDir,
@@ -149,6 +171,7 @@ export class MediaMtx {
         this._logError = clean;
         this.onLog(`Engine: ${clean}`);
       }
+      if (/\[RTMP\]|is publishing|\[path /i.test(clean)) this._signalActivity();
     };
 
     readline.createInterface({ input: child.stdout }).on('line', onLine);
@@ -208,7 +231,7 @@ export class MediaMtx {
     return response.json();
   }
 
-  async refresh() {
+  async refresh({ includeGlobal = false } = {}) {
     const child = this.child;
     if (!child) {
       this.online = false;
@@ -217,14 +240,24 @@ export class MediaMtx {
     }
 
     try {
-      const [pathsResponse, globalConfig] = await Promise.all([
-        this._get('/v3/paths/list'),
-        this._get('/v3/config/global/get'),
-      ]);
-      if (this.child !== child) return false;
-
-      this.paths = Array.isArray(pathsResponse.items) ? pathsResponse.items : [];
-      this.global = globalConfig || {};
+      // The global config rarely changes. Fetch it at start, after a config
+      // change, and every 15 s. Other polls read only the path list.
+      const needGlobal = includeGlobal || this._globalStale || Date.now() - this._globalFetchedAt > 15000;
+      if (needGlobal) {
+        const [pathsResponse, globalConfig] = await Promise.all([
+          this._get('/v3/paths/list'),
+          this._get('/v3/config/global/get'),
+        ]);
+        if (this.child !== child) return false;
+        this.paths = Array.isArray(pathsResponse.items) ? pathsResponse.items : [];
+        this.global = globalConfig || {};
+        this._globalFetchedAt = Date.now();
+        this._globalStale = false;
+      } else {
+        const pathsResponse = await this._get('/v3/paths/list');
+        if (this.child !== child) return false;
+        this.paths = Array.isArray(pathsResponse.items) ? pathsResponse.items : [];
+      }
       this.online = true;
       this._apiError = null;
       return true;
@@ -260,6 +293,7 @@ export class MediaMtx {
   async applyConfig(config) {
     this.config = config;
     this._logError = null;
+    this._globalStale = true;
     this._writeConfig();
     try {
       await this._patchGlobal(buildGlobalPatch(config));
@@ -273,7 +307,7 @@ export class MediaMtx {
     const patch = buildGlobalPatch(config);
     const deadline = Date.now() + timeoutMs;
     do {
-      await this.refresh();
+      await this.refresh({ includeGlobal: true });
       const global = this.global || {};
       const matches = Object.entries(patch).every(([key, value]) => JSON.stringify(global[key]) === JSON.stringify(value));
       if (matches) return true;
@@ -286,6 +320,8 @@ export class MediaMtx {
     this.stopping = true;
     clearTimeout(this.restartTimer);
     this.restartTimer = null;
+    clearTimeout(this._activityTimer);
+    this._activityTimer = null;
 
     const child = this.child;
     this.child = null;

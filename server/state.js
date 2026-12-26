@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { latencyReport } from './latency.js';
-import { BROWSER_PATH, INGEST_BASE_PATH, STREAM_KEY } from './mediamtx.js';
+import { BROWSER_PATH, DEFAULT_STREAM_KEY, STREAM_KEYS } from './mediamtx.js';
 
 export function urlHost(host) {
   return net.isIPv6(host) ? `[${host}]` : host;
@@ -63,7 +63,7 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
   const addressHost = urlHost(host);
   const baseHttp = `http://${addressHost}:${dashboardPort}`;
   const paths = engine.paths || [];
-  const activePath = input.live ? input.path : `live/${STREAM_KEY}`;
+  const activePath = input.live ? input.path : DEFAULT_STREAM_KEY;
   const rtmpPort = config.ports.rtmp;
   const webrtcPort = config.ports.webrtc;
   const webrtcIceUdpPort = config.ports.webrtcIceUdp;
@@ -73,15 +73,15 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
     && engine.global?.rtmp === true
     && engine.global?.rtmpAddress === `:${rtmpPort}`,
   );
+  // DJI Fly takes the RTMP server (IP and port) and a stream key of live or drone.
   const ingest = {
     host,
     port: rtmpPort,
     listening: ingestListening,
-    basePath: INGEST_BASE_PATH,
-    streamKey: STREAM_KEY,
-    address: `rtmp://${addressHost}:${rtmpPort}/${INGEST_BASE_PATH}`,
-    url: `rtmp://${addressHost}:${rtmpPort}/${INGEST_BASE_PATH}/${STREAM_KEY}`,
-    directUrl: `rtmp://${addressHost}:${rtmpPort}/${INGEST_BASE_PATH}`,
+    streamKeys: STREAM_KEYS,
+    streamKey: input.live ? input.path : DEFAULT_STREAM_KEY,
+    address: `rtmp://${addressHost}:${rtmpPort}`,
+    urls: STREAM_KEYS.map((key) => `rtmp://${addressHost}:${rtmpPort}/${key}`),
   };
 
   const srtConfig = config.outputs.srt;
@@ -213,7 +213,7 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
  */
 export function deriveInput(engine, tracker, now = Date.now()) {
   const paths = engine.paths || [];
-  const candidates = [`live/${STREAM_KEY}`, INGEST_BASE_PATH];
+  const candidates = STREAM_KEYS;
   let pathItem = null;
   let pathName = null;
   for (const name of candidates) {

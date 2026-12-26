@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Sends a DJI-like test feed (720p30 H.264 + AAC) to impnlee Relay Deck.
-// Usage: npm run test-signal -- [seconds] [path]
+// Usage: npm run test-signal -- [seconds] [stream-key: live or drone]
 // Works on Windows and Linux: it runs FFmpeg from bin/ or FFMPEG_PATH.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const EXE = process.platform === 'win32' ? '.exe' : '';
 const FFMPEG = process.env.FFMPEG_PATH || path.join(ROOT, 'bin', `ffmpeg${EXE}`);
 const DURATION = process.argv[2] || '60';
-const TARGET_PATH = process.argv[3] || 'live/drone';
+const TARGET_PATH = process.argv[3] || 'live';
 const HOST = process.env.RELAY_HOST || '127.0.0.1';
 const PORT = process.env.RELAY_RTMP_PORT || '1935';
 

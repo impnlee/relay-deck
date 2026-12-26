@@ -85,7 +85,9 @@ export class OutputManager {
 
   runtimeFound() {
     const now = Date.now();
-    if (now - this._runtimeCache.at > 2000) {
+    // The runtime check reads folders or runs ldconfig. Cache it for 30 s and
+    // call it only while the NDI output is on.
+    if (now - this._runtimeCache.at > 30000) {
       this._runtimeCache = { value: this.ndiBinaryExists && findNdiRuntime(), at: now };
     }
     return this._runtimeCache.value;
@@ -287,7 +289,6 @@ export class OutputManager {
       // Windows NDI uses its own worker: rtmp2ndi.exe plus an FFmpeg forward.
       const result = this.windowsNdi.reconcile({ enabled: ndiConfig.enabled, name: ndiConfig.name, activePath: activePath || '', rtmpPort });
       this.errors.ndi = ndiConfig.enabled ? result.error || null : null;
-      this._runtimeCache = { value: result.binaryFound, at: now };
     } else {
       const ndiKey = ndiConfig.enabled && activePath ? `${activePath}\u0000${ndiConfig.name}` : null;
       const currentNdi = this.procs.ndi;
@@ -370,7 +371,8 @@ export class OutputManager {
         },
       };
     }
-    if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !this.runtimeFound() && !ndiAlive) {
+    const runtimeFound = ndiConfig.enabled ? this.runtimeFound() : false;
+    if (error === null && ndiConfig.enabled && this.ndiBinaryExists && !runtimeFound && !ndiAlive) {
       error = 'NDI runtime was not found. Install the NDI SDK on this machine, then retry.';
     }
 
@@ -379,7 +381,7 @@ export class OutputManager {
         name: ndiConfig.name,
         status: ndiStatus,
         error,
-        runtimeFound: this.runtimeFound(),
+        runtimeFound,
         binaryFound: this.ndiBinaryExists,
         pid: ndiAlive ? ndiProc.pid : null,
         uptimeSec: ndiAlive ? Math.floor((now - ndiProc.startedAt) / 1000) : 0,

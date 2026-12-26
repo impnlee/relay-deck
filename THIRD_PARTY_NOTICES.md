@@ -9,7 +9,6 @@ impnlee Relay Deck downloads and runs these separate programs. They are not part
 | FFmpeg static build (Linux) | 6.0.1 | GPL v3 (as built by johnvansickle.com; includes LGPL libraries) | <https://johnvansickle.com/ffmpeg/> |
 | FFmpeg essentials build (Windows) | 9.1 | GPL v3 (as built by gyan.dev; includes LGPL libraries) | <https://www.gyan.dev/ffmpeg/builds/> |
 | RTMP2NDI (NDI Starter Pack, Windows NDI sender) | v0.2 | LGPL v3 | <https://github.com/AlexanderBabansky/RTMP2NDI> |
-| WinSW (Windows service wrapper) | v2.12.0 | MIT | <https://github.com/winsw/winsw> |
 
 The ndi-streamer binary includes its own FFmpeg libraries. See the `README.md`, `LICENSE` and `CHANGELOG.md` files in its release archive for details.
 

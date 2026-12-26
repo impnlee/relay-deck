@@ -7,13 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, effectivePublicHost, loadConfig, saveConfig, validateConfig } from './config.js';
-import { MediaMtx, STREAM_KEY } from './mediamtx.js';
+import { MediaMtx, STREAM_KEYS } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
 import { canReboot, rebootHost } from './host.js';
 import { checkNetwork, detectLanHost } from './network.js';
 import { applyUpdateFiles, compareVersions, downloadAndStageUpdate, fetchLatestRelease } from './update.js';
-import { cleanupServiceChildren, getServiceState, isWindowsServiceMode } from './service-windows.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -178,10 +177,13 @@ function serveStatic(req, res, pathname) {
     return;
   }
 
+  const ext = path.extname(filePath).toLowerCase();
+  // Fonts, images and icons rarely change. Cache them so repeat loads cost less.
+  const cacheControl = ['.woff2', '.webp', '.png', '.svg', '.ico'].includes(ext) ? 'public, max-age=86400' : 'no-cache';
   res.writeHead(200, {
-    'Content-Type': MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
-    'Cache-Control': 'no-cache',
+    'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
   });
   if (req.method === 'HEAD') {
@@ -222,6 +224,7 @@ async function main() {
     configPath: ENGINE_CONFIG,
     config,
     onLog: (message) => console.log(`[engine] ${message}`),
+    onActivity: () => noteEngineActivity(),
   });
   const outputs = new OutputManager({
     binDir: BIN_DIR,
@@ -237,6 +240,8 @@ async function main() {
 
   let lastSnapshot = null;
   let pollPromise = null;
+  let lastInputKey = null;
+  let inputChangedAt = 0;
 
   const updateState = {
     status: 'idle',
@@ -268,6 +273,11 @@ async function main() {
       const engineSnapshot = engine.getSnapshot();
       const input = deriveInput(engineSnapshot, tracker, now);
       const activePath = input.live ? input.path : null;
+      const inputKey = `${input.live}:${input.path || ''}`;
+      if (inputKey !== lastInputKey) {
+        lastInputKey = inputKey;
+        inputChangedAt = now;
+      }
 
       outputs.reconcile(config, activePath);
       const outputsStatus = outputs.getStatus(config, { hostname: hostInfo.hostname });
@@ -296,6 +306,47 @@ async function main() {
   async function pollFresh() {
     while (pollPromise) await pollPromise;
     return pollOnce();
+  }
+
+  let pollTimer = null;
+  let activityTimer = null;
+
+  // 250 ms while a feed is live or just changed, 1 s when idle. RTMP connect
+  // and publish log lines wake the poll at once, so an idle server uses less
+  // CPU and outputs still start as soon as a feed arrives.
+  function nextPollDelay() {
+    const live = Boolean(lastSnapshot?.input?.live);
+    if (live || Date.now() - inputChangedAt < 3000) return 250;
+    return 1000;
+  }
+
+  function schedulePoll(delay = nextPollDelay()) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(runPollTick, delay);
+    pollTimer.unref?.();
+  }
+
+  async function runPollTick() {
+    try {
+      await pollOnce();
+    } catch (error) {
+      console.error('[relay] Poll failed:', error.message);
+    }
+    if (!closing) schedulePoll();
+  }
+
+  function noteEngineActivity() {
+    if (closing || activityTimer) return;
+    activityTimer = setTimeout(async () => {
+      activityTimer = null;
+      try {
+        await pollOnce();
+      } catch (error) {
+        console.error('[relay] Poll failed:', error.message);
+      }
+      if (!closing) schedulePoll();
+    }, 30);
+    activityTimer.unref?.();
   }
 
   function networkInfo() {
@@ -536,7 +587,6 @@ async function main() {
   let stopping = false;
   let rebooting = false;
   let lastRebootInfo = { allowed: false, reason: '' };
-  let pollTimer = null;
   let networkTimer = null;
   let updateCheckTimer = null;
   let updateStartupTimer = null;
@@ -629,7 +679,7 @@ async function main() {
           }
           restarting = true;
           closing = true;
-          return { ok: true, fromPort: DASHBOARD_PORT, toPort: targetPort, service: isWindowsServiceMode() };
+          return { ok: true, fromPort: DASHBOARD_PORT, toPort: targetPort };
         });
         applyChain = run.catch(() => {});
         const result = await run;
@@ -656,8 +706,8 @@ async function main() {
         return;
       }
 
-      if (pathname === '/api/service' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, reboot: lastRebootInfo, service: await getServiceState() });
+      if (pathname === '/api/server' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, reboot: lastRebootInfo });
         return;
       }
 
@@ -712,8 +762,10 @@ async function main() {
   });
 
   async function stopCore() {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
+    clearTimeout(activityTimer);
+    activityTimer = null;
     clearInterval(networkTimer);
     networkTimer = null;
     clearInterval(updateCheckTimer);
@@ -746,14 +798,6 @@ async function main() {
   }
 
   async function restartRelay() {
-    if (isWindowsServiceMode()) {
-      // Stop the engine and the outputs, then exit with code 1. The service
-      // manager starts the server again once (WinSW onfailure rule). Do not
-      // start a second restart command here: two copies race for the ports.
-      console.log('[relay] Restarting through the Windows service...');
-      await stopCore();
-      process.exit(1);
-    }
     console.log(`[relay] Restarting on server port ${config.serverPort}...`);
     await stopCore();
 
@@ -790,8 +834,7 @@ async function main() {
   process.on('uncaughtException', (error) => console.error('[relay] Uncaught exception:', error));
 
   // Stop if another copy of impnlee Relay Deck already answers on the
-  // dashboard port. This prevents two copies from fighting for the ports and
-  // prevents the service from killing the engine of a healthy copy.
+  // dashboard port. This prevents two copies from fighting for the ports.
   let alreadyRunning = false;
   try {
     const response = await fetch(`http://127.0.0.1:${DASHBOARD_PORT}/healthz`, { signal: AbortSignal.timeout(1500) });
@@ -801,14 +844,8 @@ async function main() {
   }
   if (alreadyRunning) {
     console.error(`[relay] Port ${DASHBOARD_PORT} already has a running impnlee Relay Deck. This copy stops.`);
-    // In service mode exit non-zero so the service tries again later. Do not
-    // kill the engine of the copy that is already running.
-    process.exit(isWindowsServiceMode() ? 1 : 0);
+    process.exit(0);
   }
-
-  // A hard stop of the service can leave MediaMTX or FFmpeg behind. Remove
-  // those stale children first so the engine can bind its ports.
-  if (isWindowsServiceMode()) cleanupServiceChildren();
 
   await engine.start();
   await pollOnce();
@@ -817,15 +854,12 @@ async function main() {
     rebootInfo().catch(() => {});
   }, 30000).unref();
 
-  // 250 ms keeps the output start close to the feed going live.
-  pollTimer = setInterval(() => {
-    pollOnce().catch((error) => console.error('[relay] Poll failed:', error.message));
-  }, 250);
+  schedulePoll(250);
 
-  // Checks the machine IP every 2 seconds so a network change updates the links by itself.
+  // Checks the machine IP every 5 seconds so a network change updates the links by itself.
   networkTimer = setInterval(() => {
     runNetworkCheck().catch((error) => console.error('[relay] Network check failed:', error.message));
-  }, 2000).unref();
+  }, 5000).unref();
 
   // Version check at start and every 6 hours. Auto install runs when no feed is live.
   updateStartupTimer = setTimeout(() => {
@@ -848,8 +882,8 @@ async function main() {
     const host = effectivePublicHost(config) || hostInfo.detectedHost;
     console.log(`impnlee Relay Deck ${APP_VERSION} is running.`);
     console.log(`Dashboard: http://${DASHBOARD_HOST === '0.0.0.0' ? '127.0.0.1' : DASHBOARD_HOST}:${DASHBOARD_PORT}`);
-    console.log(`DJI Fly RTMP address: rtmp://${host}:${config.ports.rtmp}/live`);
-    console.log(`DJI Fly stream key:   ${STREAM_KEY}`);
+    console.log(`DJI Fly RTMP server: rtmp://${host}:${config.ports.rtmp}`);
+    console.log(`DJI Fly stream key:   ${STREAM_KEYS.join(' or ')}`);
     if (!lastSnapshot?.engine?.online) {
       console.log(`Engine note: ${lastSnapshot?.engine?.lastError || 'MediaMTX is still starting.'}`);
     }

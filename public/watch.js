@@ -10,6 +10,7 @@ let previewStatus = 'idle';
 let lastState = null;
 let hasPlayed = false;
 let pollInFlight = false;
+let pollTimer = null;
 
 const player = new WhepPlayer(video, {
   muted: startMuted,
@@ -78,8 +79,18 @@ function updateSource(state) {
   player.setSource(source);
 }
 
+// Poll less often while the feed plays. WebRTC reconnects on its own, and the
+// state poll only watches for live/offline changes. This keeps vMix light.
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, previewStatus === 'playing' ? 5000 : 1000);
+}
+
 async function poll() {
-  if (pollInFlight) return;
+  if (pollInFlight) {
+    schedulePoll();
+    return;
+  }
   pollInFlight = true;
   try {
     const response = await fetch('/api/state', { cache: 'no-store' });
@@ -98,6 +109,7 @@ async function poll() {
     }
   } finally {
     pollInFlight = false;
+    schedulePoll();
   }
 }
 
@@ -108,4 +120,3 @@ document.addEventListener('pointerdown', () => {
 
 updateMessage();
 poll();
-setInterval(poll, 1000);

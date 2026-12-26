@@ -41,10 +41,10 @@ const els = {
   statVideo: $('stat-video'),
   statAudio: $('stat-audio'),
   statUptime: $('stat-uptime'),
-  rtmpAddress: $('rtmp-address'),
+  rtmpServer: $('rtmp-server'),
   rtmpKey: $('rtmp-key'),
-  rtmpUrl: $('rtmp-url'),
-  rtmpDirect: $('rtmp-direct'),
+  rtmpKeyAlt: $('rtmp-key-alt'),
+  rtmpExample: $('rtmp-example'),
   rtmpPortChip: $('ingest-port-chip'),
   dirtyNote: $('dirty-note'),
   discardBtn: $('discard-btn'),
@@ -99,7 +99,6 @@ const els = {
   updateCheckBtn: $('update-check-btn'),
   updateInstallBtn: $('update-install-btn'),
   updateLink: $('update-link'),
-  serviceStatus: $('service-status'),
   serverNote: $('server-note'),
   rebootBtn: $('reboot-btn'),
   rebootNotice: $('reboot-notice'),
@@ -398,12 +397,14 @@ function render(state) {
 
   updateScreen(state);
 
-  // Ingest links.
+  // Ingest links: the RTMP server (IP and port) and the stream key (live or drone).
+  const streamKeys = state.ingest.streamKeys || ['live', 'drone'];
+  const firstKey = streamKeys[0] || 'live';
   els.rtmpPortChip.textContent = `RTMP · TCP ${rtmpPort}`;
-  els.rtmpAddress.textContent = `rtmp://${addressHost}:${rtmpPort}/${state.ingest.basePath}`;
-  els.rtmpKey.textContent = state.ingest.streamKey;
-  els.rtmpUrl.textContent = `rtmp://${addressHost}:${rtmpPort}/${state.ingest.basePath}/${state.ingest.streamKey}`;
-  els.rtmpDirect.textContent = `rtmp://${addressHost}:${rtmpPort}/${state.ingest.basePath}`;
+  els.rtmpServer.textContent = `rtmp://${addressHost}:${rtmpPort}`;
+  if (els.rtmpKey) els.rtmpKey.textContent = firstKey;
+  if (els.rtmpKeyAlt) els.rtmpKeyAlt.textContent = streamKeys[1] || 'drone';
+  if (els.rtmpExample) els.rtmpExample.textContent = `rtmp://${addressHost}:${rtmpPort}/${firstKey}`;
 
   // Output preview values use the draft until changes are applied.
   els.ndiAppears.textContent = `${state.app.hostname} (${draft.outputs.ndi.name || 'DJI Drone'})`;
@@ -553,7 +554,7 @@ function render(state) {
     els.restartAppBtn.textContent = restartingServer ? 'Restarting…' : 'Restart impnlee Relay Deck';
   }
 
-  // Server controls: Windows service and reboot.
+  // Server controls: reboot.
   let serverNote;
   if (rebootBusy) {
     serverNote = 'Rebooting the computer now. This page loses the connection until it is back.';
@@ -565,25 +566,11 @@ function render(state) {
     serverNote = 'The dashboard is on the saved server port. To change it, set a new port above and apply.';
   }
   els.serverNote.textContent = serverNote;
-  const service = state.service || null;
-  let serviceText = '';
-  if (service && service.supported) {
-    if (service.serviceMode) serviceText = 'Running as the Windows service. It starts at boot, before sign-in.';
-    else if (service.installed && service.running) serviceText = 'The Windows service is installed and running.';
-    else if (service.installed) serviceText = 'The Windows service is installed and stopped. Start it with "node cli.js service start".';
-    else serviceText = 'Windows service: not installed. To start at boot without sign-in, run "node cli.js service install".';
-  }
-  if (els.serviceStatus) {
-    els.serviceStatus.hidden = !serviceText;
-    els.serviceStatus.textContent = serviceText;
-  }
   const rebootInfo = state.reboot || null;
   const rebootAvailable = Boolean(rebootInfo && rebootInfo.allowed);
   els.rebootNotice.hidden = !rebootAvailable;
   if (els.rebootNoticeText) {
-    els.rebootNoticeText.textContent = service && service.installed
-      ? 'The stream stops and the dashboard goes offline until the computer is back. The Windows service starts impnlee Relay Deck again at boot.'
-      : 'The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
+    els.rebootNoticeText.textContent = 'The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
   }
   els.rebootBtn.disabled = rebootBusy || restartingServer;
   els.rebootBtn.textContent = rebootBusy ? 'Rebooting…' : 'Reboot server';
@@ -655,12 +642,12 @@ function render(state) {
 
 async function refreshServerControls() {
   try {
-    const response = await fetch('/api/service', { cache: 'no-store' });
+    const response = await fetch('/api/server', { cache: 'no-store' });
     if (!response.ok) return;
     const payload = await response.json();
     if (!lastState) return;
-    const changed = JSON.stringify([payload.reboot, payload.service]) !== JSON.stringify([lastState.reboot, lastState.service]);
-    lastState = { ...lastState, reboot: payload.reboot, service: payload.service };
+    const changed = JSON.stringify(payload.reboot) !== JSON.stringify(lastState.reboot);
+    lastState = { ...lastState, reboot: payload.reboot };
     if (changed) render(lastState);
   } catch {
     // The next poll reports the connection loss.
@@ -700,7 +687,8 @@ function applyState(state) {
 }
 
 async function pollState() {
-  if (pollInFlight) return;
+  // Do not poll or render while the tab is hidden.
+  if (pollInFlight || document.hidden) return;
   pollInFlight = true;
   try {
     const response = await fetch('/api/state', { cache: 'no-store' });
@@ -708,7 +696,7 @@ async function pollState() {
     const state = await response.json();
     connectionLost = false;
     applyState(state);
-    if (pollCount++ % 3 === 0) await refreshServerControls();
+    if (pollCount++ % 15 === 0) await refreshServerControls();
   } catch {
     if (!connectionLost) {
       connectionLost = true;
@@ -955,10 +943,7 @@ async function restartServer() {
 
 async function rebootServer() {
   if (rebootBusy) return;
-  const serviceInstalled = Boolean(lastState?.service?.installed);
-  const message = serviceInstalled
-    ? 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. The Windows service starts impnlee Relay Deck again at boot.'
-    : 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
+  const message = 'Reboot the computer now? The stream stops and the dashboard goes offline until the computer is back. Start impnlee Relay Deck by hand after the reboot.';
   const ok = window.confirm(message);
   if (!ok) return;
   rebootBusy = true;
@@ -1117,6 +1102,16 @@ function bindEvents() {
     if (lastState) render(lastState);
   });
 
+  // Hidden tab: stop polling and the WebRTC preview to save CPU and GPU.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      preview.setSource(null);
+      return;
+    }
+    if (lastState) updatePreviewSource(lastState);
+    pollState();
+  });
+
   els.fullscreenBtn.addEventListener('click', async () => {
     try {
       if (document.fullscreenElement === els.screen) {
@@ -1140,7 +1135,9 @@ async function init() {
   bindEvents();
   updateControls();
   formatClock();
-  setInterval(formatClock, 1000);
+  setInterval(() => {
+    if (!document.hidden) formatClock();
+  }, 1000);
   await pollState();
   setInterval(pollState, 1000);
 }
