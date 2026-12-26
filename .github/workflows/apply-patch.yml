@@ -1,0 +1,26 @@
+name: Apply patch
+
+on:
+  push:
+    paths:
+      - 'tmp-patch/trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          cat tmp-patch/up22-* | base64 -d | xz -d > /tmp/up22.patch
+          echo "$(cat tmp-patch/sha.txt)  /tmp/up22.patch" | sha256sum -c -
+          git apply --index --whitespace=nowarn /tmp/up22.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Remove Windows service, simplify RTMP ingest, cut idle CPU use"
+          git push
