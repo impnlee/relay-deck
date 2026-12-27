@@ -23,12 +23,5 @@ jobs:
           git config user.name "impnlee"
           git config user.email "impnlee@gmail.com"
           git add server/outputs.js package.json README.md
-          git commit -F - <<'MSG'
-Fix browser preview video at feed start
-
-Raise the browser converter FFmpeg probe window from 0.5 s to 3 s. It now spans a 1 s keyframe interval, so FFmpeg reads the H.264 parameters at feed start and keeps the video track.
-
-🤖 Generated with Freebuff
-Co-Authored-By: Freebuff <noreply@freebuff.com>
-MSG
+          git commit -m "Fix browser preview video at feed start" -m "Raise the browser converter FFmpeg probe window from 0.5 s to 3 s. It now spans a 1 s keyframe interval, so FFmpeg reads the H.264 parameters at feed start and keeps the video track." -m $'🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>'
           git push origin HEAD:main
