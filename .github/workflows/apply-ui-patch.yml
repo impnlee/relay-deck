@@ -1,0 +1,35 @@
+name: Apply UI layout patch (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Apply patch and push
+        run: |
+          echo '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' | base64 -d | gunzip > /tmp/ui169.patch
+          git apply --check /tmp/ui169.patch
+          git apply /tmp/ui169.patch
+          git config user.name "impnlee"
+          git config user.email "impnlee@gmail.com"
+          git add README.md package.json public/index.html public/styles.css
+          {
+            printf '%s\n' "Add full-screen dashboard layout with a 16:9 preview"
+            printf '\n'
+            printf '%s\n' "Fill the window on laptop, PC and landscape screens with the preview and RTMP ingest pinned left and outputs scrollable right; keep one scrolling page on phones and portrait screens. Lock the preview box to 16:9 with a fallback for browsers without container query units."
+            printf '\n'
+            printf '%s\n' "🤖 Generated with Freebuff"
+            printf '%s\n' "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          } > /tmp/msg.txt
+          git commit -F /tmp/msg.txt
+          git push origin main
