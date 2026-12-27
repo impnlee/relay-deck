@@ -243,15 +243,17 @@ export class OutputManager {
 
   _spawnWebrtc(activePath, rtmpPort, key) {
     if (!this.ffmpegAvailable) return;
-    // Low-latency audio converter: no input buffer, small probe, live RTMP,
-    // low-delay Opus and no interleave wait on the local RTSP output.
+    // Low-latency audio converter: no input buffer, live RTMP, low-delay Opus
+    // and no interleave wait on the local RTSP output. The probe window must
+    // span a full keyframe interval. If the probe ends before the first
+    // keyframe, FFmpeg cannot read the H.264 parameters and drops the video.
     const args = [
       '-hide_banner',
       '-loglevel', 'error',
       '-nostdin',
       '-fflags', 'nobuffer',
-      '-analyzeduration', '500000',
-      '-probesize', '500000',
+      '-analyzeduration', '3000000',
+      '-probesize', '3000000',
       '-rtmp_buffer', '0',
       '-rtmp_live', 'live',
       '-i', `${localRtmp(rtmpPort)}/${activePath}`,

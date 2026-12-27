@@ -229,7 +229,7 @@ What impnlee Relay Deck does for low delay:
 
 - MediaMTX runs without HLS, recording, transcoding or a read buffer. It passes RTMP packets to the outputs as they arrive. WebRTC uses UDP only on the local network.
 - The server reconciles outputs on every poll. It polls every 250 ms for 5 seconds after a feed starts or changes, then once per second. It wakes at once on an RTMP connect or publish line in the engine log. The NDI sender and the browser audio converter start close to the moment the feed goes live.
-- FFmpeg (the browser audio converter and the Windows NDI forward) runs with `-fflags nobuffer`, a 0.5 s probe (`-analyzeduration 500000 -probesize 500000`), live RTMP (`-rtmp_buffer 0 -rtmp_live live`), no interleave wait (`-max_interleave_delta 0`) and TCP no-delay (`-tcp_nodelay 1`) on the local Windows NDI forward. Video is copied, never re-encoded. Opus uses its low-delay mode (`-application lowdelay`).
+- FFmpeg (the browser audio converter and the Windows NDI forward) runs with `-fflags nobuffer`, a 3 s probe (`-analyzeduration 3000000 -probesize 3000000`), live RTMP (`-rtmp_buffer 0 -rtmp_live live`), no interleave wait (`-max_interleave_delta 0`) and TCP no-delay (`-tcp_nodelay 1`) on the local Windows NDI forward. The browser converter probe spans a full 1 s keyframe interval, so it reads the H.264 parameters and keeps the video. Video is copied, never re-encoded. Opus uses its low-delay mode (`-application lowdelay`).
 - On Windows, RTMP2NDI runs with `--delay 0` (its default).
 - The browser player uses a zero jitter buffer.
 
