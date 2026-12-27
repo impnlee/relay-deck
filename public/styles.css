@@ -392,9 +392,11 @@ p {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(360px, 0.95fr);
-  gap: clamp(18px, 2.2vw, 30px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
+  max-width: 920px;
+  margin: 0 auto;
 }
 
 .left-col {
@@ -1484,14 +1486,145 @@ p {
 
 /* Responsive */
 
-@media (max-width: 1060px) {
+/* Dashboard mode: full-screen workspace on laptop, PC and landscape screens.
+   The video and RTMP ingest stay pinned in the left column; NDI, SRT, browser,
+   ports, server, update and addressing settings scroll in the right column. */
+@media (min-width: 960px) and (orientation: landscape) {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    overflow: hidden;
+  }
+  .page {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    padding: 14px clamp(16px, 2vw, 30px) 10px;
+  }
+  .masthead {
+    flex: 0 0 auto;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .brand-mark {
+    height: 38px;
+  }
+  .brand-name {
+    font-size: 30px;
+  }
+  .brand-word {
+    font-size: 27px;
+  }
   .layout {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 900px;
-    margin: 0 auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    grid-template-columns: minmax(0, 1.15fr) minmax(420px, 1fr);
+    gap: clamp(14px, 1.6vw, 24px);
+    align-items: stretch;
+    overflow: hidden;
+  }
+  .left-col,
+  .right-col {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-right: 4px;
+  }
+  .left-col {
+    gap: 12px;
+  }
+  .monitor-card {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 14px;
+  }
+  .screen-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 160px;
+    display: grid;
+    place-items: center;
+    container-type: size;
+  }
+  .monitor-card .screen {
+    width: min(100cqw, calc(100cqh * 16 / 9));
+    aspect-ratio: 16 / 9;
+  }
+  /* Older browsers without container query units: show the full-width 16:9
+     box and let the left column scroll when the screen is short. */
+  @supports not (container-type: size) {
+    .monitor-card {
+      flex: 1 0 auto;
+    }
+    .screen-slot {
+      flex: 0 0 auto;
+      display: block;
+      min-height: 0;
+    }
+    .monitor-card .screen {
+      width: 100%;
+    }
+  }
+  /* The dashboard width rule above must not shrink the fullscreen view. */
+  .monitor-card .screen:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+  }
+  .ingest-panel {
+    flex: 0 0 auto;
+    padding: 14px 18px;
+  }
+  .ingest-panel .panel-lede {
+    margin: 4px 0 8px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .ingest-panel .copy-field {
+    padding: 7px 8px 8px 10px;
+  }
+  .ingest-panel .fine-print {
+    display: none;
+  }
+  .ingest-panel h2 {
+    font-size: 25px;
+  }
+  .monitor-head {
+    margin-bottom: 9px;
+  }
+  .monitor-card .telemetry {
+    flex: 0 0 auto;
+    margin-top: 9px;
+    padding: 8px 4px;
   }
   .rack-head {
-    margin-top: 4px;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: 0 0 12px;
+    padding: 4px 0 8px;
+    background: var(--paper);
+  }
+  .route-panel {
+    margin-bottom: 12px;
+  }
+  .footer {
+    flex: 0 0 auto;
+    margin-top: 10px;
+    padding-top: 8px;
+    font-size: 11.5px;
   }
 }
 
@@ -1577,6 +1710,9 @@ p {
   }
   .field-grid.two {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .layout {
+    gap: 16px;
   }
   .route-grid {
     grid-template-columns: minmax(0, 1fr);

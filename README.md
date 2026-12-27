@@ -65,7 +65,7 @@ npm start
 
 Open `http://localhost:5555` on the server, or `http://<server-ip>:5555` from another machine.
 
-The dashboard shows the RTMP server address (IP and port) and the stream key to enter in DJI Fly. The default settings are:
+The dashboard shows the RTMP server address (IP and port) and the stream key to enter in DJI Fly. On a laptop, PC or landscape screen, the dashboard fills the window: the preview and RTMP ingest stay on the left, and the outputs and settings scroll on the right. The preview box stays 16:9 at every size. On a phone or a portrait screen, the whole page scrolls in one column. The default settings are:
 
 - RTMP server `rtmp://<server-ip>:1935`, with stream key `live` or `drone`.
 - WebRTC on TCP port 8889 and UDP port 8189.
