@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, effectivePublicHost, loadConfig, saveConfig, validateConfig } from './config.js';
-import { MediaMtx, STREAM_KEYS } from './mediamtx.js';
+import { DEFAULT_STREAM_KEY, MediaMtx } from './mediamtx.js';
 import { OutputManager } from './outputs.js';
 import { buildState, deriveInput } from './state.js';
 import { canReboot, rebootHost } from './host.js';
@@ -311,12 +311,11 @@ async function main() {
   let pollTimer = null;
   let activityTimer = null;
 
-  // 250 ms while a feed is live or just changed, 1 s when idle. RTMP connect
-  // and publish log lines wake the poll at once, so an idle server uses less
-  // CPU and outputs still start as soon as a feed arrives.
+  // 250 ms for 5 s after the feed starts, stops or changes, then 1 s. RTMP
+  // connect and publish log lines wake the poll at once, so outputs still
+  // start as soon as a feed arrives. A steady live feed uses less CPU.
   function nextPollDelay() {
-    const live = Boolean(lastSnapshot?.input?.live);
-    if (live || Date.now() - inputChangedAt < 3000) return 250;
+    if (Date.now() - inputChangedAt < 5000) return 250;
     return 1000;
   }
 
@@ -345,7 +344,7 @@ async function main() {
         console.error('[relay] Poll failed:', error.message);
       }
       if (!closing) schedulePoll();
-    }, 30);
+    }, 10);
     activityTimer.unref?.();
   }
 
@@ -852,7 +851,7 @@ async function main() {
   await rebootInfo();
   setInterval(() => {
     rebootInfo().catch(() => {});
-  }, 30000).unref();
+  }, 300000).unref();
 
   schedulePoll(250);
 
@@ -883,7 +882,7 @@ async function main() {
     console.log(`impnlee Relay Deck ${APP_VERSION} is running.`);
     console.log(`Dashboard: http://${DASHBOARD_HOST === '0.0.0.0' ? '127.0.0.1' : DASHBOARD_HOST}:${DASHBOARD_PORT}`);
     console.log(`DJI Fly RTMP server: rtmp://${host}:${config.ports.rtmp}`);
-    console.log(`DJI Fly stream key:   ${STREAM_KEYS.join(' or ')}`);
+    console.log(`DJI Fly stream key:   ${DEFAULT_STREAM_KEY}`);
     if (!lastSnapshot?.engine?.online) {
       console.log(`Engine note: ${lastSnapshot?.engine?.lastError || 'MediaMTX is still starting.'}`);
     }

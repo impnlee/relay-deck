@@ -43,7 +43,6 @@ const els = {
   statUptime: $('stat-uptime'),
   rtmpServer: $('rtmp-server'),
   rtmpKey: $('rtmp-key'),
-  rtmpKeyAlt: $('rtmp-key-alt'),
   rtmpExample: $('rtmp-example'),
   rtmpPortChip: $('ingest-port-chip'),
   dirtyNote: $('dirty-note'),
@@ -397,14 +396,12 @@ function render(state) {
 
   updateScreen(state);
 
-  // Ingest links: the RTMP server (IP and port) and the stream key (live or drone).
-  const streamKeys = state.ingest.streamKeys || ['live', 'drone'];
-  const firstKey = streamKeys[0] || 'live';
+  // Ingest links: the RTMP server (IP and port) and the stream key (drone).
+  const streamKey = state.ingest.streamKey || 'drone';
   els.rtmpPortChip.textContent = `RTMP · TCP ${rtmpPort}`;
   els.rtmpServer.textContent = `rtmp://${addressHost}:${rtmpPort}`;
-  if (els.rtmpKey) els.rtmpKey.textContent = firstKey;
-  if (els.rtmpKeyAlt) els.rtmpKeyAlt.textContent = streamKeys[1] || 'drone';
-  if (els.rtmpExample) els.rtmpExample.textContent = `rtmp://${addressHost}:${rtmpPort}/${firstKey}`;
+  if (els.rtmpKey) els.rtmpKey.textContent = streamKey;
+  if (els.rtmpExample) els.rtmpExample.textContent = `rtmp://${addressHost}:${rtmpPort}/${streamKey}`;
 
   // Output preview values use the draft until changes are applied.
   els.ndiAppears.textContent = `${state.app.hostname} (${draft.outputs.ndi.name || 'DJI Drone'})`;

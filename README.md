@@ -67,7 +67,7 @@ Open `http://localhost:5555` on the server, or `http://<server-ip>:5555` from an
 
 The dashboard shows the RTMP server address (IP and port) and the stream key to enter in DJI Fly. On a laptop, PC or landscape screen, the dashboard fills the window: the preview and RTMP ingest stay on the left, and the outputs and settings scroll on the right. The preview box stays 16:9 at every size. On a phone or a portrait screen, the whole page scrolls in one column. The default settings are:
 
-- RTMP server `rtmp://<server-ip>:1935`, with stream key `live` or `drone`.
+- RTMP server `rtmp://<server-ip>:1935`, with stream key `drone`.
 - WebRTC on TCP port 8889 and UDP port 8189.
 - Browser output on.
 - SRT output on, UDP port 8890, 120 ms latency.
@@ -101,15 +101,12 @@ The Linux installer checks Node.js 20 or newer, runs `npm run setup` to download
 1. Connect the drone controller and the impnlee Relay Deck server to the same network. A phone hotspot works. Avoid guest Wi-Fi networks that block devices from reaching each other.
 2. In DJI Fly, open `GO FLY` → `...` → `Transmission` → `Live Streaming Platforms` → `RTMP`.
 3. Enter the RTMP server shown in the dashboard: the server IP address and TCP port. The default is `rtmp://<server-ip>:1935`.
-4. Enter the stream key. Use `live` or `drone`. Both work and reach the same feed.
+4. Enter the stream key `drone`.
 5. Start the livestream.
 
-The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. impnlee Relay Deck accepts both stream keys:
+The feed appears in the dashboard monitor after a moment. DJI Fly sends 720p or 1080p H.264 with AAC audio. Use stream key `drone`: `rtmp://<server-ip>:1935/drone`.
 
-- Key `live`: `rtmp://<server-ip>:1935/live`.
-- Key `drone`: `rtmp://<server-ip>:1935/drone`.
-
-The dashboard follows whichever key becomes live. The SRT stream ID and NDI input follow the active path. If you change the RTMP port, use the new RTMP server address shown in the dashboard.
+The SRT stream ID and NDI input follow the active path. If you change the RTMP port, use the new RTMP server address shown in the dashboard.
 
 If the controller and vMix must reach the server through another address, open **Addressing** in the dashboard and set **Public host override**. You can also set the `PUBLIC_HOST` environment variable.
 
@@ -141,9 +138,9 @@ The sender starts when the NDI output is on and the feed is live. It stops when 
 | Hostname | Server address shown in the card |
 | Port | `8890` |
 | Latency (ms) | `120` |
-| Stream ID | `read:live` (or `read:drone` with stream key `drone`) |
+| Stream ID | `read:drone` |
 
-The Stream ID is `read:live` when the feed uses stream key `live`, and `read:drone` when it uses `drone`. The dashboard updates the Stream ID and SRT URL automatically.
+The Stream ID is `read:drone`. The dashboard updates the Stream ID and SRT URL automatically.
 
 `Latency (ms)` is the buffer SRT can use to recover lost packets. 120 ms works on a clean LAN. Raise it for Wi-Fi or the internet. impnlee Relay Deck applies the same value as the SRT minimum latency, so keep the vMix value equal to or higher than the dashboard value.
 
@@ -189,7 +186,7 @@ On Windows, NDI uses **RTMP2NDI** (NDI Starter Pack) as the sender. It is a smal
 2. Turn on **NDI** in the dashboard, set the source name, and click **Apply changes**.
 3. In vMix, choose **Add Input → NDI / OMT**.
 
-impnlee Relay Deck starts `rtmp2ndi.exe` on local port 19350 when the feed is live, then forwards the feed to it with FFmpeg copy. RTMP2NDI names the NDI source after its stream key, so vMix lists it as `<computer name> (<source name> <path>)`, for example `relay (DJI Drone live)` or `relay (DJI Drone drone)`. The sender stops when the feed ends or NDI is turned off. Use **Retry NDI** if the sender stops. Set `RTMP2NDI_PATH` to use a different `rtmp2ndi.exe`. Run `node cli.js firewall` so Windows Defender Firewall allows `rtmp2ndi.exe` and `mediamtx.exe` on all profiles, then vMix can find the source.
+impnlee Relay Deck starts `rtmp2ndi.exe` on local port 19350 when the feed is live, then forwards the feed to it with FFmpeg copy. RTMP2NDI names the NDI source after its stream key, so vMix lists it as `<computer name> (<source name> <path>)`, for example `relay (DJI Drone drone)`. The sender stops when the feed ends or NDI is turned off. Use **Retry NDI** if the sender stops. Set `RTMP2NDI_PATH` to use a different `rtmp2ndi.exe`. Run `node cli.js firewall` so Windows Defender Firewall allows `rtmp2ndi.exe` and `mediamtx.exe` on all profiles, then vMix can find the source.
 
 ## NDI runtime on Linux
 
@@ -231,15 +228,17 @@ The WebRTC player keeps a zero jitter buffer. For the lowest delay, use NDI or W
 What impnlee Relay Deck does for low delay:
 
 - MediaMTX runs without HLS, recording, transcoding or a read buffer. It passes RTMP packets to the outputs as they arrive. WebRTC uses UDP only on the local network.
-- The server reconciles outputs on every poll. It polls every 250 ms while a feed is live or just changed, and wakes at once on an RTMP connect or publish line in the engine log. The NDI sender and the browser audio converter start close to the moment the feed goes live.
+- The server reconciles outputs on every poll. It polls every 250 ms for 5 seconds after a feed starts or changes, then once per second. It wakes at once on an RTMP connect or publish line in the engine log. The NDI sender and the browser audio converter start close to the moment the feed goes live.
 - FFmpeg (the browser audio converter and the Windows NDI forward) runs with `-fflags nobuffer`, a 0.5 s probe (`-analyzeduration 500000 -probesize 500000`), live RTMP (`-rtmp_buffer 0 -rtmp_live live`), no interleave wait (`-max_interleave_delta 0`) and TCP no-delay (`-tcp_nodelay 1`) on the local Windows NDI forward. Video is copied, never re-encoded. Opus uses its low-delay mode (`-application lowdelay`).
 - On Windows, RTMP2NDI runs with `--delay 0` (its default).
 - The browser player uses a zero jitter buffer.
 
 What impnlee Relay Deck does for low CPU and GPU use:
 
-- The server polls the engine once per second when idle and reads the engine global config only every 15 seconds. It polls every 250 ms while a feed is live.
+- The server polls the engine once per second in normal run and reads the engine global config only every 15 seconds. It polls every 250 ms for 5 seconds after a feed starts or changes.
+- The internal RTSP listener runs only while the browser output is on. It is the local input of the FFmpeg audio converter. SRT, NDI and RTMP ingest do not need it.
 - The NDI runtime check runs only while the NDI output is on. Its result is cached for 30 seconds.
+- The reboot permission check runs at start and every 5 minutes. It does not run on each poll.
 - The dashboard stops its state polling and closes the WebRTC preview while the browser tab is hidden, then reconnects when the tab is visible. The `/watch` page polls every 5 seconds while it plays.
 - Fonts and images are cached by the browser for one day. HLS, recording, metrics and pprof stay off.
 - Video is never re-encoded on the server. Decoding happens in the viewer, in hardware where the browser allows it.
@@ -368,10 +367,9 @@ After `npm run setup`, send a 720p30 H.264 + AAC test feed that looks like the D
 
 ```bash
 npm run test-signal -- 60
-npm run test-signal -- 60 drone
 ```
 
-The first command publishes with stream key `live` to `/live`. The second publishes with stream key `drone` to `/drone`. The dashboard, SRT output and browser output work with this feed. NDI still needs the NDI runtime.
+The command publishes with stream key `drone` to `/drone`. The dashboard, SRT output and browser output work with this feed. NDI still needs the NDI runtime.
 
 If you changed the RTMP port, tell the test script which port to use:
 
@@ -382,7 +380,7 @@ RELAY_RTMP_PORT=1936 npm run test-signal -- 60
 ## How it works
 
 ```text
-DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live or /drone
+DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /drone
                         │
                         ├── SRT output ──▶ vMix (SRT Caller)
                         │
@@ -401,7 +399,7 @@ DJI Fly ──RTMP──▶ MediaMTX (RTMP port, default 1935) ──▶ /live o
 - `scripts/test-signal.js` sends the test feed on Windows and Linux.
 - `scripts/setup.js` downloads the binaries for the current system. `scripts/setup-ndi.js` adds the Windows NDI sender.
 
-The server polls the engine every 250 ms while a feed is live or just changed and once per second when idle. An RTMP connect or publish line in the engine log wakes it at once. It reconciles the outputs on each poll. The dashboard polls the state once per second and stops polling and the preview while its tab is hidden. The `/watch` page polls every 5 seconds while it plays.
+The server polls the engine every 250 ms for 5 seconds after a feed starts or changes and once per second otherwise. An RTMP connect or publish line in the engine log wakes it at once. It reconciles the outputs on each poll. The dashboard polls the state once per second and stops polling and the preview while its tab is hidden. The `/watch` page polls every 5 seconds while it plays.
 
 ## Troubleshooting
 
@@ -411,7 +409,7 @@ The browser needs the configured WebRTC media UDP port (default 8189) to reach t
 **DJI Fly will not connect on a local network.**
 Check these points in order:
 1. Run `node cli.js firewall` (or the one-click Windows setup) so Windows Firewall allows `mediamtx.exe`, `node.exe` and the RTMP port. The rules now cover the **Public** profile too. Windows often marks a phone hotspot or a network without internet as Public.
-2. Open the dashboard on the server. Check the RTMP server address and stream key. In DJI Fly use the RTMP server `rtmp://<server-ip>:1935` and stream key `live` or `drone`.
+2. Open the dashboard on the server. Check the RTMP server address and stream key. In DJI Fly use the RTMP server `rtmp://<server-ip>:1935` and stream key `drone`.
 3. Run `node cli.js ip`. If the machine IP is from a virtual adapter (for example `Local Area Connection* 10`, a VPN or Wi-Fi Direct), set **Public host override** to the real LAN IP of the Wi-Fi or Ethernet adapter.
 4. The controller and the server must be on the same network. Some DJI Fly versions need internet on the controller to start an RTMP stream. A phone hotspot with mobile data works for this.
 5. Check that the RTMP listener is up: the dashboard card shows RTMP listening on TCP 1935, and `netstat -ano | findstr :1935` shows a LISTENING line.

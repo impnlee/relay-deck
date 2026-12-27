@@ -73,7 +73,7 @@ export function buildState({ config, engine, outputsStatus, input, hostInfo, das
     && engine.global?.rtmp === true
     && engine.global?.rtmpAddress === `:${rtmpPort}`,
   );
-  // DJI Fly takes the RTMP server (IP and port) and a stream key of live or drone.
+  // DJI Fly takes the RTMP server (IP and port) and the stream key drone.
   const ingest = {
     host,
     port: rtmpPort,

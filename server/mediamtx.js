@@ -7,9 +7,9 @@ import { effectivePublicHost } from './config.js';
 export const ENGINE_API = 'http://127.0.0.1:9997';
 export const RTSP_LOCAL_PORT = 8554;
 // DJI Fly takes an RTMP server address (IP and port) and a stream key.
-// Both keys below reach the same feed: rtmp://<ip>:<port>/live or /drone.
-export const STREAM_KEYS = ['live', 'drone'];
-export const DEFAULT_STREAM_KEY = STREAM_KEYS[0];
+// The stream key is drone: rtmp://<ip>:<port>/drone.
+export const STREAM_KEYS = ['drone'];
+export const DEFAULT_STREAM_KEY = 'drone';
 export const INGEST_PATHS = STREAM_KEYS;
 export const BROWSER_PATH = 'live_webrtc';
 
@@ -19,6 +19,8 @@ function buildGlobalPatch(config) {
   const publicHost = effectivePublicHost(config);
   return {
     rtmpAddress: `:${config.ports.rtmp}`,
+    // RTSP is the local input of the FFmpeg browser audio converter. Keep it off when the browser output is off.
+    rtsp: config.outputs.browser.enabled,
     webrtc: config.outputs.browser.enabled,
     webrtcAddress: `:${config.ports.webrtc}`,
     webrtcLocalUDPAddress: `:${config.ports.webrtcIceUdp}`,
@@ -48,7 +50,7 @@ metrics: no
 pprof: no
 playback: no
 
-rtsp: yes
+rtsp: ${yesNo(config.outputs.browser.enabled)}
 rtspTransports: [tcp]
 rtspAddress: 127.0.0.1:${RTSP_LOCAL_PORT}
 rtspEncryption: "no"
@@ -119,7 +121,7 @@ export class MediaMtx {
       } catch {
         // The activity callback must not stop the log reader.
       }
-    }, 60);
+    }, 20);
     this._activityTimer.unref?.();
   }
 
