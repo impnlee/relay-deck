@@ -244,9 +244,12 @@ export class OutputManager {
   _spawnWebrtc(activePath, rtmpPort, key) {
     if (!this.ffmpegAvailable) return;
     // Low-latency audio converter: no input buffer, live RTMP, low-delay Opus
-    // and no interleave wait on the local RTSP output. The probe window must
-    // span a full keyframe interval. If the probe ends before the first
-    // keyframe, FFmpeg cannot read the H.264 parameters and drops the video.
+    // and no interleave wait on the local RTSP output. The 3 s probe window
+    // spans a keyframe interval: if the probe ends before the first keyframe,
+    // FFmpeg cannot read the H.264 parameters and drops the video. Frame-rate
+    // probing is off, so FFmpeg starts the output as soon as it has the
+    // parameters instead of waiting for the whole window. Opus sends 10 ms
+    // frames, which halves the audio packet wait.
     const args = [
       '-hide_banner',
       '-loglevel', 'error',
@@ -254,16 +257,19 @@ export class OutputManager {
       '-fflags', 'nobuffer',
       '-analyzeduration', '3000000',
       '-probesize', '3000000',
+      '-fpsprobesize', '0',
       '-rtmp_buffer', '0',
       '-rtmp_live', 'live',
       '-i', `${localRtmp(rtmpPort)}/${activePath}`,
       '-c:v', 'copy',
       '-c:a', 'libopus',
       '-application', 'lowdelay',
+      '-frame_duration', '10',
       '-b:a', '96k',
       '-ar', '48000',
       '-ac', '2',
       '-max_interleave_delta', '0',
+      '-flush_packets', '1',
       '-f', 'rtsp',
       '-rtsp_transport', 'tcp',
       LOCAL_RTSP,

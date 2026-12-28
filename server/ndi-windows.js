@@ -134,20 +134,26 @@ export class WindowsNdiSender {
     const streamKey = `${name} ${pathTag}`;
     const input = `rtmp://127.0.0.1:${rtmpPort}/${activePath}`;
     const output = `rtmp://127.0.0.1:${NDI_PORT}/live/${streamKey}`;
-    // Low-latency copy: no input buffer, small probe, live RTMP, no Nagle delay.
+    // Low-latency copy: no input buffer, live RTMP, no interleave wait and no
+    // Nagle delay. The 3 s probe window spans a keyframe interval, so FFmpeg
+    // keeps the video even when the first keyframe is late. Frame-rate probing
+    // is off, so the forward starts as soon as it has the codec parameters.
     const args = [
       '-hide_banner',
       '-loglevel', 'error',
       '-nostdin',
       '-fflags', 'nobuffer',
-      '-analyzeduration', '500000',
-      '-probesize', '500000',
+      '-analyzeduration', '3000000',
+      '-probesize', '3000000',
+      '-fpsprobesize', '0',
       '-rtmp_buffer', '0',
       '-rtmp_live', 'live',
       '-i', input,
       '-c', 'copy',
       '-f', 'flv',
       '-flvflags', 'no_duration_filesize',
+      '-max_interleave_delta', '0',
+      '-flush_packets', '1',
       '-tcp_nodelay', '1',
       output,
     ];

@@ -21,7 +21,8 @@ const $ = (id) => document.getElementById(id);
 const els = {
   engineChip: $('engine-chip'),
   engineLabel: $('engine-label'),
-  clockUtc: $('clock-utc'),
+  clockTime: $('clock-time'),
+  clockZone: $('clock-zone'),
   monitorTitle: $('monitor-title'),
   monitorState: $('monitor-state'),
   monitorStateLabel: $('monitor-state-label'),
@@ -152,9 +153,24 @@ function pad2(number) {
   return String(number).padStart(2, '0');
 }
 
+let clockZoneText = null;
+let clockZoneSet = false;
+
 function formatClock() {
   const now = new Date();
-  els.clockUtc.textContent = `${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}:${pad2(now.getUTCSeconds())}`;
+  els.clockTime.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+  if (!clockZoneSet && els.clockZone) {
+    if (clockZoneText === null) {
+      try {
+        const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(now);
+        clockZoneText = parts.find((part) => part.type === 'timeZoneName')?.value || '';
+      } catch {
+        clockZoneText = '';
+      }
+    }
+    els.clockZone.textContent = clockZoneText || 'Local';
+    clockZoneSet = true;
+  }
 }
 
 function formatUptime(totalSeconds) {
